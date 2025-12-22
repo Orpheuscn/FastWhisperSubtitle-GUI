@@ -20,7 +20,7 @@
               <span class="badge badge-accent badge-lg">片段 {{ segmentIndex + 1 }}</span>
               <audio
                 :ref="el => audioPlayers[segmentIndex] = el"
-                :src="`http://localhost:5002/api/audio/${taskId}/${audioSegment.audio_file}`"
+                :src="audioSegment.audioBlobUrl"
                 controls
                 class="flex-1"
               ></audio>
@@ -88,7 +88,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   taskId: String,
@@ -97,11 +97,52 @@ const props = defineProps({
 
 const emit = defineEmits(['update:segments'])
 
-const segments = ref(props.audioSegments || [])
+const segments = ref([])
 const audioPlayers = ref([])
 const editingSegmentIndex = ref(-1)
 const editingSubIndex = ref(-1)
 const editingText = ref('')
+const audioBlobUrls = ref([])
+
+// 将 base64 音频数据转换为 Blob URL
+const convertAudioSegments = () => {
+  if (!props.audioSegments) return
+
+  segments.value = props.audioSegments.map((segment) => {
+    // 将 base64 转换为 Blob
+    const audioData = segment.audio_data
+    if (audioData) {
+      const byteCharacters = atob(audioData)
+      const byteNumbers = new Array(byteCharacters.length)
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i)
+      }
+      const byteArray = new Uint8Array(byteNumbers)
+      const blob = new Blob([byteArray], { type: 'audio/wav' })
+      const blobUrl = URL.createObjectURL(blob)
+      audioBlobUrls.value.push(blobUrl)
+
+      return {
+        audio_file: segment.audio_file,
+        audioBlobUrl: blobUrl,
+        segments: segment.segments
+      }
+    }
+    return segment
+  })
+}
+
+// 组件挂载时转换音频数据
+onMounted(() => {
+  convertAudioSegments()
+})
+
+// 组件卸载时释放 Blob URL
+onUnmounted(() => {
+  audioBlobUrls.value.forEach(url => {
+    URL.revokeObjectURL(url)
+  })
+})
 
 // 格式化时间
 const formatTime = (seconds) => {

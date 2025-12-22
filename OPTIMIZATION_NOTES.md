@@ -113,6 +113,57 @@ huggingface-hub>=0.20.0,<1.0.0
 - ✅ 保留了所有命令行参数（除了已移除的 `max_line_width`）
 - ✅ 向后兼容：如果不传 `audio_array`，仍然可以使用文件路径
 
+## 4. 后端文件自动清理（Web 服务优化）
+
+**问题**：
+- 后端服务器在处理完成后，temp 和 uploads 文件夹会积累大量临时文件
+- 占用服务器磁盘空间
+- 可能导致隐私问题（用户上传的视频残留在服务器）
+
+**优化方案**：
+- **Base64 编码**：识别完成后，将所有音频片段转换为 base64 编码
+- **一次性传输**：通过 API 响应将所有数据（字幕 + 音频）传给前端
+- **前端存储**：前端将 base64 转换为 Blob URL 用于播放
+- **立即清理**：数据传输完成后，后端立即删除所有临时文件
+
+**实现细节**：
+```python
+# 后端：转换音频为 base64
+import base64
+with open(wav_file, 'rb') as f:
+    audio_base64 = base64.b64encode(f.read()).decode('utf-8')
+
+audio_segments.append({
+    'audio_file': 'segment_0000.wav',
+    'audio_data': audio_base64,  # base64 编码
+    'segments': [...]
+})
+
+# 清理所有临时文件
+cleanup_task_files(task_id)
+```
+
+```javascript
+// 前端：将 base64 转换为 Blob URL
+const byteCharacters = atob(audioData)
+const byteArray = new Uint8Array(byteCharacters.length)
+for (let i = 0; i < byteCharacters.length; i++) {
+  byteArray[i] = byteCharacters.charCodeAt(i)
+}
+const blob = new Blob([byteArray], { type: 'audio/wav' })
+const blobUrl = URL.createObjectURL(blob)
+
+// 使用 Blob URL 播放音频
+<audio :src="blobUrl" controls></audio>
+```
+
+**优势**：
+- ✅ 后端零文件残留
+- ✅ 保护用户隐私
+- ✅ 节省服务器磁盘空间
+- ✅ 前端可以离线编辑字幕
+- ✅ 不需要额外的文件下载 API
+
 ## 注意事项
 
 1. **内存占用**：完整音频会加载到内存中
@@ -121,8 +172,14 @@ huggingface-hub>=0.20.0,<1.0.0
 
 2. **错误处理**：如果内存不足，脚本会回退到文件模式
 
-3. **测试建议**：
+3. **前端数据大小**：
+   - 音频片段通过 base64 编码传输，大小会增加约 33%
+   - 1小时音频的所有片段 ≈ 150MB（base64 编码后）
+   - 现代浏览器可以轻松处理这个大小
+
+4. **测试建议**：
    - 先用短视频测试（<5分钟）
    - 确认输出正确后再处理长视频
    - 对比优化前后的 SRT 文件，确保一致性
+   - 检查浏览器控制台，确认 Blob URL 正常创建
 

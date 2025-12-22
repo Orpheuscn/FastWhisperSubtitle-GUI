@@ -45,6 +45,41 @@ DEFAULT_CONFIG = {
 }
 
 
+def cleanup_task_files(task_id):
+    """清理任务相关的所有临时文件"""
+    import shutil
+
+    try:
+        # 清理 temp 文件夹中的所有文件
+        if os.path.exists(TEMP_FOLDER):
+            for filename in os.listdir(TEMP_FOLDER):
+                file_path = os.path.join(TEMP_FOLDER, filename)
+                try:
+                    if os.path.isfile(file_path):
+                        os.remove(file_path)
+                    elif os.path.isdir(file_path):
+                        shutil.rmtree(file_path)
+                except Exception as e:
+                    print(f"⚠️ 删除文件失败 {file_path}: {e}")
+            print(f"✅ 已清理 temp 文件夹")
+
+        # 清理 uploads 文件夹中的所有文件
+        if os.path.exists(UPLOAD_FOLDER):
+            for filename in os.listdir(UPLOAD_FOLDER):
+                file_path = os.path.join(UPLOAD_FOLDER, filename)
+                try:
+                    if os.path.isfile(file_path):
+                        os.remove(file_path)
+                    elif os.path.isdir(file_path):
+                        shutil.rmtree(file_path)
+                except Exception as e:
+                    print(f"⚠️ 删除文件失败 {file_path}: {e}")
+            print(f"✅ 已清理 uploads 文件夹")
+
+    except Exception as e:
+        print(f"⚠️ 清理临时文件失败: {e}")
+
+
 def run_transcription(task_id, file_path, config):
     """在后台运行转录任务"""
     try:
@@ -118,7 +153,8 @@ def run_transcription(task_id, file_path, config):
                 with open(srt_file, 'r', encoding='utf-8') as f:
                     tasks[task_id]['srt_content'] = f.read()
 
-            # 查找 temp 文件夹中的音频片段和 JSON 文件
+            # 查找 temp 文件夹中的音频片段和 JSON 文件，并转换为 base64
+            import base64
             audio_segments = []
             if os.path.exists(TEMP_FOLDER):
                 # 查找所有 segment_XXXX.wav 文件
@@ -126,17 +162,27 @@ def run_transcription(task_id, file_path, config):
                 for segment_file in segment_files:
                     segment_num = segment_file.replace('segment_', '').replace('.wav', '')
                     json_file = os.path.join(TEMP_FOLDER, f"segment_{segment_num}.json")
+                    wav_file = os.path.join(TEMP_FOLDER, segment_file)
 
                     # 读取 JSON 文件获取字幕信息
-                    if os.path.exists(json_file):
+                    if os.path.exists(json_file) and os.path.exists(wav_file):
                         with open(json_file, 'r', encoding='utf-8') as f:
                             segment_data = json.load(f)
-                            audio_segments.append({
-                                'audio_file': f"segment_{segment_num}.wav",
-                                'segments': segment_data.get('segments', [])
-                            })
+
+                        # 读取音频文件并转换为 base64
+                        with open(wav_file, 'rb') as f:
+                            audio_base64 = base64.b64encode(f.read()).decode('utf-8')
+
+                        audio_segments.append({
+                            'audio_file': f"segment_{segment_num}.wav",
+                            'audio_data': audio_base64,  # base64 编码的音频数据
+                            'segments': segment_data.get('segments', [])
+                        })
 
             tasks[task_id]['audio_segments'] = audio_segments
+
+            # 清理所有临时文件
+            cleanup_task_files(task_id)
         else:
             tasks[task_id]['status'] = 'failed'
             tasks[task_id]['error'] = f"Process exited with code {process.returncode}"
@@ -233,24 +279,8 @@ def download_srt(task_id):
     )
 
 
-@app.route('/api/audio/<task_id>/<segment_file>', methods=['GET'])
-def get_audio(task_id, segment_file):
-    """获取音频片段文件"""
-    if task_id not in tasks:
-        return jsonify({'error': 'Task not found'}), 404
-
-    # 验证文件名格式（防止路径遍历攻击）
-    if not segment_file.startswith('segment_') or not segment_file.endswith('.wav'):
-        return jsonify({'error': 'Invalid segment file name'}), 400
-
-    wav_file = os.path.join(TEMP_FOLDER, segment_file)
-    if not os.path.exists(wav_file):
-        return jsonify({'error': 'Audio file does not exist'}), 404
-
-    return send_file(
-        wav_file,
-        mimetype='audio/wav'
-    )
+# 音频文件端点已移除 - 音频数据现在通过 base64 编码在任务状态中返回
+# 前端使用 Blob URL 播放音频，不再需要从后端下载
 
 
 @app.route('/api/subtitle/<task_id>', methods=['PUT'])
