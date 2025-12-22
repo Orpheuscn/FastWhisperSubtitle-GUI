@@ -365,21 +365,40 @@ def detect_language_for_segments(audio_file: str,
     return segments_with_language
 
 
-def cut_audio_segment(audio_file: str, start_ms: float, end_ms: float,
-                     output_file: str) -> None:
-    """切割单个音频片段"""
-    start_sec = start_ms / 1000
-    duration_sec = (end_ms - start_ms) / 1000
-    
-    cmd = [
-        'ffmpeg', '-i', audio_file,
-        '-ss', str(start_sec),
-        '-t', str(duration_sec),
-        '-ar', '16000', '-ac', '1',
-        '-y', output_file
-    ]
-    
-    subprocess.run(cmd, check=True, capture_output=True)
+def cut_audio_segment_memory(waveform: 'np.ndarray', sample_rate: int,
+                            start_ms: float, end_ms: float,
+                            output_file: str) -> 'np.ndarray':
+    """
+    在内存中切割音频片段并保存到文件
+
+    参数:
+        waveform: 完整音频的 numpy 数组
+        sample_rate: 采样率
+        start_ms: 开始时间（毫秒）
+        end_ms: 结束时间（毫秒）
+        output_file: 输出文件路径
+
+    返回:
+        切割后的音频片段 numpy 数组
+    """
+    import soundfile as sf
+    import numpy as np
+
+    # 计算样本索引
+    start_sample = int(start_ms * sample_rate / 1000)
+    end_sample = int(end_ms * sample_rate / 1000)
+
+    # 确保索引在有效范围内
+    start_sample = max(0, start_sample)
+    end_sample = min(len(waveform), end_sample)
+
+    # 切割音频片段
+    segment = waveform[start_sample:end_sample]
+
+    # 保存到文件（用于人工检查）
+    sf.write(output_file, segment, sample_rate)
+
+    return segment
 
 
 def check_segment_completed(segment_index: int, output_dir: str) -> bool:
@@ -404,17 +423,17 @@ def load_existing_result(segment_index: int, output_dir: str) -> Dict:
 
 def transcribe_with_whisper(audio_file: str, language: str, model: str,
                            output_dir: str, whisper_model_instance: WhisperModel = None,
-                           max_retries: int = 3, max_line_width: int = None) -> Dict:
+                           max_retries: int = 3, audio_array: 'np.ndarray' = None) -> Dict:
     """使用 faster-whisper Python 库转录音频，支持重试
 
     参数:
-        audio_file: 音频文件路径
+        audio_file: 音频文件路径（如果 audio_array 为 None）
         language: 语言代码（如 'en', 'zh'），None 表示自动检测
         model: 模型名称（如 'base', 'large-v3'）
         output_dir: 输出目录（用于保存 JSON 文件）
         whisper_model_instance: 已加载的 WhisperModel 实例（可选，用于复用模型）
         max_retries: 最大重试次数
-        max_line_width: 最大行宽（字符数），None 表示不限制
+        audio_array: 音频 numpy 数组（可选，优先使用此参数以提升性能）
 
     返回:
         与命令行 whisper 兼容的字典格式:
@@ -424,18 +443,22 @@ def transcribe_with_whisper(audio_file: str, language: str, model: str,
             'language': 'en'
         }
     """
-    print(f"    使用 faster-whisper 识别: {os.path.basename(audio_file)}")
-
-    # 显示音频时长信息
-    try:
-        import wave
-        with wave.open(audio_file, 'rb') as wf:
-            frames = wf.getnframes()
-            rate = wf.getframerate()
-            duration = frames / float(rate)
-        print(f"    音频时长: {duration:.1f}秒")
-    except Exception:
-        pass
+    # 如果提供了 audio_array，使用内存数据；否则使用文件路径
+    if audio_array is not None:
+        print(f"    使用 faster-whisper 识别: {os.path.basename(audio_file)} (内存模式)")
+        print(f"    音频时长: {len(audio_array)/16000:.1f}秒")
+    else:
+        print(f"    使用 faster-whisper 识别: {os.path.basename(audio_file)}")
+        # 显示音频时长信息
+        try:
+            import wave
+            with wave.open(audio_file, 'rb') as wf:
+                frames = wf.getnframes()
+                rate = wf.getframerate()
+                duration = frames / float(rate)
+            print(f"    音频时长: {duration:.1f}秒")
+        except Exception:
+            pass
 
     for attempt in range(max_retries):
         if attempt > 0:
@@ -459,11 +482,9 @@ def transcribe_with_whisper(audio_file: str, language: str, model: str,
 
             # 使用 faster-whisper 进行转录
             # beam_size=5 与原来的默认值一致
-            # 注意: faster-whisper 的 transcribe() 方法不支持 max_line_width 参数
-            # max_line_width 是 OpenAI Whisper CLI 的参数，用于 SRT 生成时的行宽限制
-            # 我们在后续生成 SRT 时手动处理行宽
+            # 优先使用 audio_array（内存模式），否则使用文件路径
             transcribe_kwargs = {
-                'audio': audio_file,
+                'audio': audio_array if audio_array is not None else audio_file,
                 'language': language.lower() if language else None,
                 'beam_size': 5,
                 'vad_filter': False  # 我们已经用 pyannote 做了 VAD，这里不需要再做
@@ -815,6 +836,16 @@ def main():
 
     # 步骤3 & 4: 切割并识别每个连续片段
     print("开始处理各个连续语音片段...\n")
+
+    # 读取完整音频到内存（用于快速切割）
+    print("正在读取完整音频到内存...")
+    import soundfile as sf
+    import numpy as np
+    full_waveform, sample_rate = sf.read(audio_file)
+    if len(full_waveform.shape) > 1:
+        full_waveform = np.mean(full_waveform, axis=1)
+    print(f"✓ 音频已加载到内存 ({len(full_waveform)/sample_rate:.1f}秒)\n")
+
     all_segments = []
 
     # 统计信息
@@ -856,14 +887,13 @@ def main():
             whisper_result = load_existing_result(i, temp_dir)
             skipped_count += 1
         else:
-            # 切割音频片段
+            # 切割音频片段（内存模式）
             segment_file = os.path.join(temp_dir, f"segment_{i:04d}.wav")
 
-            # 如果音频文件不存在，才切割
-            if not os.path.exists(segment_file):
-                cut_audio_segment(audio_file, start_ms, end_ms, segment_file)
-            else:
-                print(f"  使用已有音频片段")
+            # 在内存中切割并保存（快速且保留文件用于人工检查）
+            segment_array = cut_audio_segment_memory(
+                full_waveform, sample_rate, start_ms, end_ms, segment_file
+            )
 
             # 如果是低置信度片段，复制到单独文件夹
             if is_low_confidence:
@@ -874,14 +904,14 @@ def main():
                     shutil.copy2(segment_file, low_conf_file)
                     print(f"  💾 低置信度片段已保存到: low_confidence_segments/")
 
-            # 用 faster-whisper 识别（传入模型实例以复用）
+            # 用 faster-whisper 识别（传入模型实例和音频数组以复用和加速）
             whisper_result = transcribe_with_whisper(
                 segment_file,
                 segment_language,
                 args.model,
                 temp_dir,
                 whisper_model_instance=whisper_model,
-                max_line_width=args.max_line_width
+                audio_array=segment_array
             )
 
             if whisper_result.get('segments'):

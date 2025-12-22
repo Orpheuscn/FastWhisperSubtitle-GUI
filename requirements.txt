@@ -6,6 +6,11 @@ numpy>=1.24.0
 speechbrain>=0.5.0
 faster-whisper>=1.0.0
 
+# HuggingFace Hub（锁定版本以确保 SpeechBrain 兼容性）
+# 注意：脚本中对 huggingface_hub 进行了 Monkey Patch 以解决 SpeechBrain 的兼容性问题
+# 如果 SpeechBrain 更新修复了此问题，可以移除版本锁定
+huggingface-hub>=0.20.0,<1.0.0
+
 # Web 服务依赖
 flask>=3.0.0
 flask-cors>=6.0.0
@@ -16,3 +21,4 @@ flask-cors>=6.0.0
 # - 需要配置 HF_TOKEN 环境变量以使用 pyannote 模型
 # - speechbrain 用于语言识别功能
 # - GPU 加速需要安装 CUDA 12 和 cuDNN 9（详见 faster-whisper 文档）
+# - huggingface-hub 版本锁定是为了确保 SpeechBrain 的 Monkey Patch 正常工作
