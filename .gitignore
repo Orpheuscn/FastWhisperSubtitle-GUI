@@ -1,0 +1,68 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# 虚拟环境
+venv/
+env/
+ENV/
+
+# 临时文件和上传文件
+temp/
+uploads/
+*.wav
+*.mp3
+*.mp4
+*.mkv
+*.avi
+*.flv
+*.mov
+*.wmv
+*.webm
+*.m4a
+*.aac
+*.ogg
+
+# 输出文件
+*.srt
+
+# 模型文件
+models/
+tmp_lid_model/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 日志
+*.log
+backend.log
+frontend.log
+
+# 进程 PID 文件
+.backend.pid
+.frontend.pid
+
+# Node.js (前端)
+web-ui/node_modules/
+web-ui/dist/
+web-ui/.vite/
+
+# 保留配置文件
+!web-ui/package.json
+!web-ui/package-lock.json
+!web-ui/vite.config.js
+!web-ui/tailwind.config.js
+!web-ui/postcss.config.js
+
+# 保留 temp 目录下的 JSON 配置文件（如果需要）
+# !temp/*.json

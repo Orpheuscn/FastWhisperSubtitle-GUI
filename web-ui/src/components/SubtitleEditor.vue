@@ -1,0 +1,185 @@
+<template>
+  <div class="card bg-base-100 shadow-xl">
+    <div class="card-body">
+      <h2 class="card-title text-2xl mb-4">
+        <span class="text-accent">📝</span>
+        字幕编辑器
+      </h2>
+
+      <!-- 音频片段列表 -->
+      <div class="space-y-6 max-h-[800px] overflow-y-auto">
+        <!-- 每个音频片段 -->
+        <div
+          v-for="(audioSegment, segmentIndex) in segments"
+          :key="segmentIndex"
+          class="card bg-base-200"
+        >
+          <div class="card-body p-4">
+            <!-- 音频片段标题和播放器 -->
+            <div class="flex items-center gap-4 mb-4">
+              <span class="badge badge-accent badge-lg">片段 {{ segmentIndex + 1 }}</span>
+              <audio
+                :ref="el => audioPlayers[segmentIndex] = el"
+                :src="`http://localhost:5002/api/audio/${taskId}/${audioSegment.audio_file}`"
+                controls
+                class="flex-1"
+              ></audio>
+            </div>
+
+            <!-- 该片段的字幕列表 -->
+            <div class="space-y-3 ml-4">
+              <div
+                v-for="(subtitle, subIndex) in audioSegment.segments"
+                :key="subIndex"
+                class="card bg-base-300 hover:bg-base-100 transition-all"
+              >
+                <div class="card-body p-3">
+                  <!-- 时间轴 -->
+                  <div class="flex items-center gap-3 mb-2">
+                    <div class="text-xs font-mono text-base-content/70">
+                      {{ formatTime(subtitle.start) }} → {{ formatTime(subtitle.end) }}
+                    </div>
+                    <button
+                      @click="deleteSubtitle(segmentIndex, subIndex)"
+                      class="btn btn-circle btn-xs btn-error ml-auto"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+
+                  <!-- 字幕文本 -->
+                  <div v-if="!isEditing(segmentIndex, subIndex)" @click="startEdit(segmentIndex, subIndex)" class="cursor-pointer">
+                    <p class="text-sm leading-relaxed">{{ subtitle.text }}</p>
+                  </div>
+                  <div v-else class="space-y-2">
+                    <textarea
+                      v-model="editingText"
+                      class="textarea textarea-bordered textarea-accent w-full h-20 text-sm px-3"
+                      @keydown.esc="cancelEdit"
+                    ></textarea>
+                    <div class="flex gap-2">
+                      <button @click="saveEdit(segmentIndex, subIndex)" class="btn btn-xs btn-accent">
+                        💾 保存
+                      </button>
+                      <button @click="cancelEdit" class="btn btn-xs btn-ghost">
+                        ❌ 取消
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下载按钮 -->
+      <div class="card-actions justify-end mt-6">
+        <button
+          @click="downloadSubtitle"
+          class="btn btn-accent btn-lg"
+        >
+          <span class="text-xl">💾</span>
+          下载字幕
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+
+const props = defineProps({
+  taskId: String,
+  audioSegments: Array
+})
+
+const emit = defineEmits(['update:segments'])
+
+const segments = ref(props.audioSegments || [])
+const audioPlayers = ref([])
+const editingSegmentIndex = ref(-1)
+const editingSubIndex = ref(-1)
+const editingText = ref('')
+
+// 格式化时间
+const formatTime = (seconds) => {
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = Math.floor(seconds % 60)
+  const ms = Math.floor((seconds % 1) * 1000)
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`
+}
+
+// 判断是否正在编辑
+const isEditing = (segmentIndex, subIndex) => {
+  return editingSegmentIndex.value === segmentIndex && editingSubIndex.value === subIndex
+}
+
+// 开始编辑
+const startEdit = (segmentIndex, subIndex) => {
+  editingSegmentIndex.value = segmentIndex
+  editingSubIndex.value = subIndex
+  editingText.value = segments.value[segmentIndex].segments[subIndex].text
+}
+
+
+
+
+// 保存编辑
+const saveEdit = (segmentIndex, subIndex) => {
+  segments.value[segmentIndex].segments[subIndex].text = editingText.value
+  emit('update:segments', segments.value)
+  cancelEdit()
+}
+
+// 取消编辑
+const cancelEdit = () => {
+  editingSegmentIndex.value = -1
+  editingSubIndex.value = -1
+  editingText.value = ''
+}
+
+// 删除字幕
+const deleteSubtitle = (segmentIndex, subIndex) => {
+  if (confirm('确定要删除这条字幕吗？')) {
+    segments.value[segmentIndex].segments.splice(subIndex, 1)
+    emit('update:segments', segments.value)
+  }
+}
+
+// 下载字幕
+const downloadSubtitle = () => {
+  // 从当前的 segments 生成 SRT 内容
+  const srtContent = segmentsToSRT(segments.value)
+
+  // 创建 Blob 并下载
+  const blob = new Blob([srtContent], { type: 'text/plain;charset=utf-8' })
+  const url = window.URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `subtitle_${Date.now()}.srt`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  window.URL.revokeObjectURL(url)
+}
+
+// 音频片段转 SRT 格式
+const segmentsToSRT = (audioSegments) => {
+  let srtIndex = 1
+  const srtBlocks = []
+
+  for (const audioSegment of audioSegments) {
+    for (const segment of audioSegment.segments) {
+      const start = formatTime(segment.start)
+      const end = formatTime(segment.end)
+      srtBlocks.push(`${srtIndex}\n${start} --> ${end}\n${segment.text}`)
+      srtIndex++
+    }
+  }
+
+  return srtBlocks.join('\n\n')
+}
+</script>
