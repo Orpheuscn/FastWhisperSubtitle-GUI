@@ -701,8 +701,8 @@ def main():
     parser.add_argument('--output', nargs='+', default=None,
                        help='输出字幕的语言过滤（如：en fr zh）。只保留指定语言的字幕，基于 Whisper 识别出的实际语言。'
                             '不指定时保留所有语言的字幕')
-    parser.add_argument('-m', '--model', default='base',
-                       help='Whisper模型（默认：base）')
+    parser.add_argument('-m', '--model', default='./models/turbo',
+                       help='Whisper模型（默认：./models/turbo）')
     parser.add_argument('--strict', action='store_true',
                        help='启用严格质量过滤模式。过滤低质量字幕 (avg_logprob > -0.4, compression_ratio > 1.0, no_speech_prob < 6.0)')
     parser.add_argument('-s', '--silence-threshold', type=float, default=2.0,

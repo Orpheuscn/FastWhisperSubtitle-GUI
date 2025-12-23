@@ -12,6 +12,7 @@ import os
 import json
 import threading
 import uuid
+import hashlib
 from datetime import datetime
 from werkzeug.utils import secure_filename
 
@@ -45,6 +46,16 @@ DEFAULT_CONFIG = {
 }
 
 
+def calculate_file_hash(file_path):
+    """计算文件的 MD5 hash 值"""
+    hash_md5 = hashlib.md5()
+    with open(file_path, "rb") as f:
+        # 分块读取，避免大文件占用过多内存
+        for chunk in iter(lambda: f.read(4096), b""):
+            hash_md5.update(chunk)
+    return hash_md5.hexdigest()
+
+
 def cleanup_task_files(task_id):
     """清理任务相关的上传文件（保留 temp 文件夹用于断点续传）"""
     import shutil
@@ -73,39 +84,51 @@ def run_transcription(task_id, file_path, config):
     try:
         tasks[task_id]['status'] = 'running'
         tasks[task_id]['start_time'] = datetime.now().isoformat()
-        
+
+        # 计算文件 hash 值，创建独立的 temp 文件夹
+        file_hash = calculate_file_hash(file_path)
+        task_temp_dir = os.path.join(TEMP_FOLDER, file_hash)
+        os.makedirs(task_temp_dir, exist_ok=True)
+
+        # 保存 temp 目录到任务信息中
+        tasks[task_id]['temp_dir'] = task_temp_dir
+        tasks[task_id]['file_hash'] = file_hash
+
+        print(f"📁 任务 {task_id} 的临时目录: {task_temp_dir}")
+        print(f"🔑 文件 hash: {file_hash}")
+
         # 构建命令行参数
         cmd = ['./venv/bin/python', 'vad_transcribe.py', file_path]
-        
+
         # 添加模型参数
         cmd.extend(['--model', config.get('model', DEFAULT_CONFIG['model'])])
-        
+
         # 添加语言参数
         if config.get('language'):
             cmd.extend(['--language', config['language']])
-        
+
         # 添加输出语言过滤
         if config.get('output'):
             cmd.extend(['--output'] + config['output'])
-        
+
         # 添加严格模式
         if config.get('strict', False):
             cmd.append('--strict')
-        
+
         # 添加静音阈值
         silence_threshold = config.get('silence_threshold', DEFAULT_CONFIG['silence_threshold'])
         cmd.extend(['--silence-threshold', str(silence_threshold)])
-        
+
         # 添加语音 padding
         speech_pad = config.get('speech_pad', DEFAULT_CONFIG['speech_pad'])
         cmd.extend(['--speech-pad', str(speech_pad)])
-        
+
         # 添加强制重新检测
         if config.get('force_redetect', False):
             cmd.append('--force-redetect')
 
-        # 添加临时目录参数（使用项目根目录的 temp 文件夹）
-        cmd.extend(['--temp-dir', TEMP_FOLDER])
+        # 添加临时目录参数（使用基于文件 hash 的独立 temp 文件夹）
+        cmd.extend(['--temp-dir', task_temp_dir])
 
         # 执行命令
         process = subprocess.Popen(
@@ -141,16 +164,17 @@ def run_transcription(task_id, file_path, config):
                 with open(srt_file, 'r', encoding='utf-8') as f:
                     tasks[task_id]['srt_content'] = f.read()
 
-            # 查找 temp 文件夹中的音频片段和 JSON 文件，并转换为 base64
+            # 查找任务专属 temp 文件夹中的音频片段和 JSON 文件，并转换为 base64
             import base64
             audio_segments = []
-            if os.path.exists(TEMP_FOLDER):
+            task_temp_dir = tasks[task_id].get('temp_dir', TEMP_FOLDER)
+            if os.path.exists(task_temp_dir):
                 # 查找所有 segment_XXXX.wav 文件
-                segment_files = sorted([f for f in os.listdir(TEMP_FOLDER) if f.startswith('segment_') and f.endswith('.wav')])
+                segment_files = sorted([f for f in os.listdir(task_temp_dir) if f.startswith('segment_') and f.endswith('.wav')])
                 for segment_file in segment_files:
                     segment_num = segment_file.replace('segment_', '').replace('.wav', '')
-                    json_file = os.path.join(TEMP_FOLDER, f"segment_{segment_num}.json")
-                    wav_file = os.path.join(TEMP_FOLDER, segment_file)
+                    json_file = os.path.join(task_temp_dir, f"segment_{segment_num}.json")
+                    wav_file = os.path.join(task_temp_dir, segment_file)
 
                     # 读取 JSON 文件获取字幕信息
                     if os.path.exists(json_file) and os.path.exists(wav_file):
@@ -162,7 +186,7 @@ def run_transcription(task_id, file_path, config):
                             audio_base64 = base64.b64encode(f.read()).decode('utf-8')
 
                         # 从 all_segments.json 中读取片段的起始时间
-                        all_segments_file = os.path.join(TEMP_FOLDER, 'all_segments.json')
+                        all_segments_file = os.path.join(task_temp_dir, 'all_segments.json')
                         segment_start_ms = 0
                         segment_end_ms = 0
                         if os.path.exists(all_segments_file):
@@ -180,6 +204,7 @@ def run_transcription(task_id, file_path, config):
                             'audio_data': audio_base64,  # base64 编码的音频数据
                             'segment_start_ms': segment_start_ms,  # 片段在原始音频中的起始时间（毫秒）
                             'segment_end_ms': segment_end_ms,      # 片段在原始音频中的结束时间（毫秒）
+                            'detected_language': segment_data.get('language', 'unknown'),  # Whisper 实际识别的语言
                             'segments': segment_data.get('segments', [])
                         })
 
@@ -331,6 +356,87 @@ def cleanup_temp():
         else:
             return jsonify({'success': False, 'message': 'Temp folder does not exist'}), 404
     except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/retry-segment/<task_id>', methods=['POST'])
+def retry_segment(task_id):
+    """重新识别单个片段"""
+    try:
+        data = request.json
+        segment_file = data.get('segment_file')
+        language = data.get('language')
+        segment_start_ms = data.get('segment_start_ms', 0)
+        segment_end_ms = data.get('segment_end_ms', 0)
+
+        if task_id not in tasks:
+            return jsonify({'success': False, 'error': 'Task not found'}), 404
+
+        task_temp_dir = tasks[task_id].get('temp_dir', TEMP_FOLDER)
+        segment_path = os.path.join(task_temp_dir, segment_file)
+
+        if not os.path.exists(segment_path):
+            return jsonify({'success': False, 'error': 'Segment file not found'}), 404
+
+        # 构建命令行参数
+        cmd = [
+            './venv/bin/python', 'vad_transcribe.py',
+            segment_path,
+            '--model', DEFAULT_CONFIG['model'],
+            '--temp-dir', task_temp_dir
+        ]
+
+        # 添加语言参数
+        if language:
+            cmd.extend(['--language', language])
+
+        print(f"🔄 重试识别片段: {segment_file}")
+        print(f"   命令: {' '.join(cmd)}")
+
+        # 执行命令
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True
+        )
+
+        # 等待完成
+        stdout, _ = process.communicate()
+        print(stdout)
+
+        if process.returncode == 0:
+            # 读取识别结果
+            segment_num = segment_file.replace('segment_', '').replace('.wav', '')
+            json_file = os.path.join(task_temp_dir, f"segment_{segment_num}.json")
+
+            if os.path.exists(json_file):
+                with open(json_file, 'r', encoding='utf-8') as f:
+                    segment_data = json.load(f)
+
+                # 转换时间戳为绝对时间
+                segments = []
+                for seg in segment_data.get('segments', []):
+                    segments.append({
+                        'start': seg['start'],
+                        'end': seg['end'],
+                        'text': seg['text']
+                    })
+
+                return jsonify({
+                    'success': True,
+                    'segments': segments,
+                    'detected_language': segment_data.get('language', 'unknown')
+                })
+            else:
+                return jsonify({'success': False, 'error': 'Result file not found'}), 500
+        else:
+            return jsonify({'success': False, 'error': f'Process failed with code {process.returncode}'}), 500
+
+    except Exception as e:
+        print(f"⚠️ 重试片段失败: {e}")
+        import traceback
+        traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
 
 

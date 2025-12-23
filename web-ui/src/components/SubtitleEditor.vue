@@ -18,12 +18,31 @@
             <!-- 音频片段标题和播放器 -->
             <div class="flex items-center gap-4 mb-4">
               <span class="badge badge-accent badge-lg">片段 {{ segmentIndex + 1 }}</span>
+              <span class="badge badge-info">{{ audioSegment.detected_language || 'unknown' }}</span>
               <audio
                 :ref="el => audioPlayers[segmentIndex] = el"
                 :src="audioSegment.audioBlobUrl"
                 controls
                 class="flex-1"
               ></audio>
+              <!-- 重试按钮和语言输入框 -->
+              <div class="flex items-center gap-2">
+                <input
+                  v-model="retryLanguages[segmentIndex]"
+                  type="text"
+                  placeholder="语言代码"
+                  class="input input-bordered input-sm w-20"
+                  :disabled="retryingSegments[segmentIndex]"
+                />
+                <button
+                  @click="retrySegment(segmentIndex)"
+                  class="btn btn-sm btn-primary"
+                  :disabled="retryingSegments[segmentIndex]"
+                >
+                  <span v-if="retryingSegments[segmentIndex]" class="loading loading-spinner loading-xs"></span>
+                  <span v-else>🔄 重试</span>
+                </button>
+              </div>
             </div>
 
             <!-- 该片段的字幕列表 -->
@@ -103,6 +122,8 @@ const editingSegmentIndex = ref(-1)
 const editingSubIndex = ref(-1)
 const editingText = ref('')
 const audioBlobUrls = ref([])
+const retryLanguages = ref({})  // 每个片段的重试语言
+const retryingSegments = ref({})  // 正在重试的片段
 
 // 将 base64 音频数据转换为 Blob URL
 const convertAudioSegments = () => {
@@ -127,6 +148,7 @@ const convertAudioSegments = () => {
         audioBlobUrl: blobUrl,
         segment_start_ms: segment.segment_start_ms || 0,  // 保留片段起始时间
         segment_end_ms: segment.segment_end_ms || 0,      // 保留片段结束时间
+        detected_language: segment.detected_language || 'unknown',  // 保留 Whisper 识别的语言
         segments: segment.segments
       }
     }
@@ -196,6 +218,51 @@ const deleteSubtitle = (segmentIndex, subIndex) => {
   if (confirm('确定要删除这条字幕吗？')) {
     segments.value[segmentIndex].segments.splice(subIndex, 1)
     emit('update:segments', segments.value)
+  }
+}
+
+// 重试识别片段
+const retrySegment = async (segmentIndex) => {
+  const segment = segments.value[segmentIndex]
+  const language = retryLanguages.value[segmentIndex] || ''
+
+  if (!segment || !segment.audio_file) {
+    alert('无法找到片段信息')
+    return
+  }
+
+  // 设置重试状态
+  retryingSegments.value[segmentIndex] = true
+
+  try {
+    const response = await fetch(`http://localhost:5002/api/retry-segment/${props.taskId}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        segment_file: segment.audio_file,
+        language: language || null,
+        segment_start_ms: segment.segment_start_ms,
+        segment_end_ms: segment.segment_end_ms
+      })
+    })
+
+    const result = await response.json()
+
+    if (result.success) {
+      // 更新片段数据
+      segments.value[segmentIndex].segments = result.segments
+      segments.value[segmentIndex].detected_language = result.detected_language
+      alert('重试成功！')
+    } else {
+      alert(`重试失败: ${result.error}`)
+    }
+  } catch (error) {
+    console.error('重试失败:', error)
+    alert(`重试失败: ${error.message}`)
+  } finally {
+    retryingSegments.value[segmentIndex] = false
   }
 }
 
