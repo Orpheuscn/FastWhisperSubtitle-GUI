@@ -37,7 +37,7 @@
                   <!-- 时间轴 -->
                   <div class="flex items-center gap-3 mb-2">
                     <div class="text-xs font-mono text-base-content/70">
-                      {{ formatTime(subtitle.start) }} → {{ formatTime(subtitle.end) }}
+                      {{ formatAbsoluteTime(audioSegment, subtitle.start) }} → {{ formatAbsoluteTime(audioSegment, subtitle.end) }}
                     </div>
                     <button
                       @click="deleteSubtitle(segmentIndex, subIndex)"
@@ -153,6 +153,13 @@ const formatTime = (seconds) => {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`
 }
 
+// 格式化绝对时间（考虑片段起始时间）
+const formatAbsoluteTime = (audioSegment, relativeSeconds) => {
+  const segmentStartMs = audioSegment.segment_start_ms || 0
+  const absoluteSeconds = segmentStartMs / 1000 + relativeSeconds
+  return formatTime(absoluteSeconds)
+}
+
 // 判断是否正在编辑
 const isEditing = (segmentIndex, subIndex) => {
   return editingSegmentIndex.value === segmentIndex && editingSubIndex.value === subIndex
@@ -213,9 +220,17 @@ const segmentsToSRT = (audioSegments) => {
   const srtBlocks = []
 
   for (const audioSegment of audioSegments) {
+    // 获取片段在原始音频中的起始时间（毫秒）
+    const segmentStartMs = audioSegment.segment_start_ms || 0
+
     for (const segment of audioSegment.segments) {
-      const start = formatTime(segment.start)
-      const end = formatTime(segment.end)
+      // Whisper 的时间戳是相对于当前片段的秒数
+      // 需要加上当前片段在原始音频中的起始位置
+      const absoluteStartSeconds = segmentStartMs / 1000 + segment.start
+      const absoluteEndSeconds = segmentStartMs / 1000 + segment.end
+
+      const start = formatTime(absoluteStartSeconds)
+      const end = formatTime(absoluteEndSeconds)
       srtBlocks.push(`${srtIndex}\n${start} --> ${end}\n${segment.text}`)
       srtIndex++
     }

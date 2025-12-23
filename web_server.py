@@ -173,9 +173,25 @@ def run_transcription(task_id, file_path, config):
                         with open(wav_file, 'rb') as f:
                             audio_base64 = base64.b64encode(f.read()).decode('utf-8')
 
+                        # 从 all_segments.json 中读取片段的起始时间
+                        all_segments_file = os.path.join(TEMP_FOLDER, 'all_segments.json')
+                        segment_start_ms = 0
+                        segment_end_ms = 0
+                        if os.path.exists(all_segments_file):
+                            with open(all_segments_file, 'r', encoding='utf-8') as f:
+                                all_segments_data = json.load(f)
+                                # 查找对应的片段信息
+                                for seg in all_segments_data:
+                                    if seg.get('segment_index') == int(segment_num):
+                                        segment_start_ms = seg.get('segment_start_ms', 0)
+                                        segment_end_ms = seg.get('segment_end_ms', 0)
+                                        break
+
                         audio_segments.append({
                             'audio_file': f"segment_{segment_num}.wav",
                             'audio_data': audio_base64,  # base64 编码的音频数据
+                            'segment_start_ms': segment_start_ms,  # 片段在原始音频中的起始时间（毫秒）
+                            'segment_end_ms': segment_end_ms,      # 片段在原始音频中的结束时间（毫秒）
                             'segments': segment_data.get('segments', [])
                         })
 

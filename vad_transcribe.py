@@ -938,7 +938,13 @@ def main():
     print(f"  失败: {failed_count}")
     print("="*50 + "\n")
     
-    # 步骤5: 生成SRT文件
+    # 步骤5: 保存 all_segments 数据（供 Web 服务使用）
+    all_segments_file = os.path.join(temp_dir, 'all_segments.json')
+    with open(all_segments_file, 'w', encoding='utf-8') as f:
+        json.dump(all_segments, f, ensure_ascii=False, indent=2)
+    print(f"✅ 片段信息已保存到: {all_segments_file}")
+
+    # 步骤6: 生成SRT文件
     output_srt = Path(args.input_file).with_suffix('.srt')
     print(f"\n正在生成SRT字幕文件到: {output_srt}")
     generate_srt(all_segments, str(output_srt), args.output, args.strict)

@@ -164,6 +164,69 @@ const blobUrl = URL.createObjectURL(blob)
 - ✅ 前端可以离线编辑字幕
 - ✅ 不需要额外的文件下载 API
 
+## 5. 修复前端字幕时间轴计算错误
+
+**问题**：
+- 前端直接使用 Whisper 返回的相对时间戳（相对于每个音频片段）
+- 导致生成的 SRT 文件中，每个片段的时间轴都从 0 开始
+- 与 `vad_transcribe.py` 生成的 SRT 不一致（应该使用绝对时间戳）
+
+**原因**：
+- Whisper 对每个音频片段识别时，返回的时间戳是相对于该片段的
+- 例如：片段 1 在原始音频的 10-20 秒，Whisper 返回的时间戳是 0-10 秒
+- 需要加上片段的起始时间才能得到绝对时间戳
+
+**修复方案**：
+1. **后端传递片段起始时间**：
+   - 保存 `all_segments.json` 文件，包含每个片段的 `segment_start_ms` 和 `segment_end_ms`
+   - 在返回给前端的数据中，添加 `segment_start_ms` 和 `segment_end_ms` 字段
+
+2. **前端计算绝对时间**：
+   - 显示时间轴：`绝对时间 = segment_start_ms / 1000 + 相对时间`
+   - 生成 SRT：使用绝对时间而非相对时间
+
+**实现细节**：
+```python
+# 后端：保存 all_segments.json
+all_segments_file = os.path.join(temp_dir, 'all_segments.json')
+with open(all_segments_file, 'w', encoding='utf-8') as f:
+    json.dump(all_segments, f, ensure_ascii=False, indent=2)
+
+# 后端：读取并传递给前端
+audio_segments.append({
+    'audio_file': 'segment_0000.wav',
+    'audio_data': audio_base64,
+    'segment_start_ms': 10000,  # 片段在原始音频中的起始时间
+    'segment_end_ms': 20000,    # 片段在原始音频中的结束时间
+    'segments': [...]
+})
+```
+
+```javascript
+// 前端：计算绝对时间
+const formatAbsoluteTime = (audioSegment, relativeSeconds) => {
+  const segmentStartMs = audioSegment.segment_start_ms || 0
+  const absoluteSeconds = segmentStartMs / 1000 + relativeSeconds
+  return formatTime(absoluteSeconds)
+}
+
+// 前端：生成 SRT
+for (const audioSegment of audioSegments) {
+  const segmentStartMs = audioSegment.segment_start_ms || 0
+
+  for (const segment of audioSegment.segments) {
+    const absoluteStartSeconds = segmentStartMs / 1000 + segment.start
+    const absoluteEndSeconds = segmentStartMs / 1000 + segment.end
+    // 使用绝对时间生成 SRT
+  }
+}
+```
+
+**修复效果**：
+- ✅ 前端生成的 SRT 与后端生成的 SRT 时间轴一致
+- ✅ 字幕时间轴正确反映在原始视频中的位置
+- ✅ 支持跨片段的连续时间轴
+
 ## 注意事项
 
 1. **内存占用**：完整音频会加载到内存中
