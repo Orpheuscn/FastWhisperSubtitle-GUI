@@ -158,11 +158,16 @@ const blobUrl = URL.createObjectURL(blob)
 ```
 
 **优势**：
-- ✅ 后端零文件残留
-- ✅ 保护用户隐私
-- ✅ 节省服务器磁盘空间
+- ✅ 后端只清理上传文件（保留 temp 用于断点续传）
+- ✅ 保护用户隐私（上传的视频不残留）
+- ✅ 支持断点续传（temp 文件夹保留）
 - ✅ 前端可以离线编辑字幕
 - ✅ 不需要额外的文件下载 API
+
+**清理策略**：
+- **uploads 文件夹**：识别完成后立即清理（用户上传的原始文件）
+- **temp 文件夹**：保留不清理（用于 vad_transcribe.py 的断点续传功能）
+- **手动清理**：提供 `/api/cleanup/temp` 端点，用户可手动清理 temp 文件夹
 
 ## 5. 修复前端字幕时间轴计算错误
 
@@ -226,6 +231,10 @@ for (const audioSegment of audioSegments) {
 - ✅ 前端生成的 SRT 与后端生成的 SRT 时间轴一致
 - ✅ 字幕时间轴正确反映在原始视频中的位置
 - ✅ 支持跨片段的连续时间轴
+
+**注意事项**：
+- 在 `convertAudioSegments()` 中必须保留 `segment_start_ms` 和 `segment_end_ms` 字段
+- 否则前端会丢失这些信息，导致时间轴计算错误
 
 ## 注意事项
 

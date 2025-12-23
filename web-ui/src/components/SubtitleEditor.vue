@@ -125,6 +125,8 @@ const convertAudioSegments = () => {
       return {
         audio_file: segment.audio_file,
         audioBlobUrl: blobUrl,
+        segment_start_ms: segment.segment_start_ms || 0,  // 保留片段起始时间
+        segment_end_ms: segment.segment_end_ms || 0,      // 保留片段结束时间
         segments: segment.segments
       }
     }

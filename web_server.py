@@ -46,24 +46,12 @@ DEFAULT_CONFIG = {
 
 
 def cleanup_task_files(task_id):
-    """清理任务相关的所有临时文件"""
+    """清理任务相关的上传文件（保留 temp 文件夹用于断点续传）"""
     import shutil
 
     try:
-        # 清理 temp 文件夹中的所有文件
-        if os.path.exists(TEMP_FOLDER):
-            for filename in os.listdir(TEMP_FOLDER):
-                file_path = os.path.join(TEMP_FOLDER, filename)
-                try:
-                    if os.path.isfile(file_path):
-                        os.remove(file_path)
-                    elif os.path.isdir(file_path):
-                        shutil.rmtree(file_path)
-                except Exception as e:
-                    print(f"⚠️ 删除文件失败 {file_path}: {e}")
-            print(f"✅ 已清理 temp 文件夹")
-
-        # 清理 uploads 文件夹中的所有文件
+        # 只清理 uploads 文件夹中的所有文件
+        # temp 文件夹保留，用于 vad_transcribe.py 的断点续传功能
         if os.path.exists(UPLOAD_FOLDER):
             for filename in os.listdir(UPLOAD_FOLDER):
                 file_path = os.path.join(UPLOAD_FOLDER, filename)
@@ -74,10 +62,10 @@ def cleanup_task_files(task_id):
                         shutil.rmtree(file_path)
                 except Exception as e:
                     print(f"⚠️ 删除文件失败 {file_path}: {e}")
-            print(f"✅ 已清理 uploads 文件夹")
+            print(f"✅ 已清理 uploads 文件夹（temp 文件夹保留用于断点续传）")
 
     except Exception as e:
-        print(f"⚠️ 清理临时文件失败: {e}")
+        print(f"⚠️ 清理上传文件失败: {e}")
 
 
 def run_transcription(task_id, file_path, config):
@@ -320,6 +308,30 @@ def update_subtitle(task_id):
     task['srt_content'] = new_content
 
     return jsonify({'success': True, 'message': 'Subtitle updated'})
+
+
+@app.route('/api/cleanup/temp', methods=['POST'])
+def cleanup_temp():
+    """手动清理 temp 文件夹（用于释放磁盘空间）"""
+    import shutil
+
+    try:
+        if os.path.exists(TEMP_FOLDER):
+            for filename in os.listdir(TEMP_FOLDER):
+                file_path = os.path.join(TEMP_FOLDER, filename)
+                try:
+                    if os.path.isfile(file_path):
+                        os.remove(file_path)
+                    elif os.path.isdir(file_path):
+                        shutil.rmtree(file_path)
+                except Exception as e:
+                    print(f"⚠️ 删除文件失败 {file_path}: {e}")
+            print(f"✅ 已手动清理 temp 文件夹")
+            return jsonify({'success': True, 'message': 'Temp folder cleaned'})
+        else:
+            return jsonify({'success': False, 'message': 'Temp folder does not exist'}), 404
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 if __name__ == '__main__':
