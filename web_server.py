@@ -108,8 +108,12 @@ def run_transcription(task_id, file_path, config):
             cmd.extend(['--language', config['language']])
 
         # 添加输出语言过滤
-        if config.get('output'):
-            cmd.extend(['--output'] + config['output'])
+        output_languages = config.get('output', [])
+        if output_languages:
+            cmd.extend(['--output'] + output_languages)
+
+        # 保存输出语言过滤到任务信息（用于前端过滤）
+        tasks[task_id]['output_languages'] = output_languages
 
         # 添加严格模式
         if config.get('strict', False):
@@ -168,6 +172,8 @@ def run_transcription(task_id, file_path, config):
             import base64
             audio_segments = []
             task_temp_dir = tasks[task_id].get('temp_dir', TEMP_FOLDER)
+            output_languages = tasks[task_id].get('output_languages', [])  # 获取输出语言过滤
+
             if os.path.exists(task_temp_dir):
                 # 查找所有 segment_XXXX.wav 文件
                 segment_files = sorted([f for f in os.listdir(task_temp_dir) if f.startswith('segment_') and f.endswith('.wav')])
@@ -180,6 +186,15 @@ def run_transcription(task_id, file_path, config):
                     if os.path.exists(json_file) and os.path.exists(wav_file):
                         with open(json_file, 'r', encoding='utf-8') as f:
                             segment_data = json.load(f)
+
+                        # 获取 Whisper 检测到的语言
+                        detected_language = segment_data.get('language', 'unknown')
+
+                        # 应用输出语言过滤（与 vad_transcribe.py 中的逻辑一致）
+                        if output_languages and detected_language not in output_languages:
+                            # 跳过不在输出语言列表中的片段
+                            print(f"⏭️  跳过片段 {segment_num}（语言: {detected_language}，不在输出语言列表中）")
+                            continue
 
                         # 读取音频文件并转换为 base64
                         with open(wav_file, 'rb') as f:
@@ -204,11 +219,16 @@ def run_transcription(task_id, file_path, config):
                             'audio_data': audio_base64,  # base64 编码的音频数据
                             'segment_start_ms': segment_start_ms,  # 片段在原始音频中的起始时间（毫秒）
                             'segment_end_ms': segment_end_ms,      # 片段在原始音频中的结束时间（毫秒）
-                            'detected_language': segment_data.get('language', 'unknown'),  # Whisper 实际识别的语言
+                            'detected_language': detected_language,  # Whisper 实际识别的语言
                             'segments': segment_data.get('segments', [])
                         })
 
             tasks[task_id]['audio_segments'] = audio_segments
+
+            # 打印过滤统计
+            if output_languages:
+                print(f"✅ 输出语言过滤: 只保留 {', '.join(output_languages)} 的片段")
+                print(f"   返回给前端的片段数: {len(audio_segments)}")
 
             # 清理所有临时文件
             cleanup_task_files(task_id)

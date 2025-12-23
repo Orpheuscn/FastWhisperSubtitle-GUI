@@ -322,6 +322,108 @@ def retry_segment(task_id):
     })
 ```
 
+---
+
+## 8. 输出语言过滤问题
+
+### 问题
+用户在前端指定了"输出语言过滤"（如只保留英文字幕），但前端显示的字幕仍然包含其他语言。
+
+**原因**：
+- 后端在生成 SRT 文件时正确应用了语言过滤
+- 但在返回给前端的 `audio_segments` 数据中没有应用过滤
+- 导致前端显示了所有语言的片段
+
+### 解决方案
+
+**保存 `output_languages` 到任务信息**：
+```python
+# web_server.py - run_transcription()
+output_languages = config.get('output', [])
+if output_languages:
+    cmd.extend(['--output'] + output_languages)
+
+# 保存到任务信息（用于前端过滤）
+tasks[task_id]['output_languages'] = output_languages
+```
+
+**在返回前端时应用语言过滤**：
+```python
+# web_server.py - run_transcription()
+output_languages = tasks[task_id].get('output_languages', [])
+
+for segment_file in segment_files:
+    # 读取 JSON 文件
+    segment_data = json.load(f)
+    detected_language = segment_data.get('language', 'unknown')
+
+    # 应用输出语言过滤（与 vad_transcribe.py 中的逻辑一致）
+    if output_languages and detected_language not in output_languages:
+        # 跳过不在输出语言列表中的片段
+        continue
+
+    # 添加到 audio_segments
+    audio_segments.append({...})
+```
+
+**效果**：
+- ✅ 前端只显示指定语言的片段
+- ✅ 与 SRT 文件的内容一致
+- ✅ 减少前端数据传输量
+
+---
+
+## 9. SpeechBrain 拉丁语误识别问题
+
+### 问题
+SpeechBrain 的 `lang-id-voxlingua107-ecapa` 模型有一个 bug：
+- 经常把语音误识别为拉丁语（`la`）
+- 置信度还很高（> 0.5）
+- 导致 Whisper 使用错误的语言参数
+
+### 解决方案
+
+**排除拉丁语代码**：
+```python
+# vad_transcribe.py - detect_language_for_segments()
+
+# 提取语言代码
+lang_prefix = language_code_str.split(':')[0].strip()
+
+# 获取置信度
+confidence = float(prediction[1].exp()[0])
+low_confidence = confidence < confidence_threshold
+
+# 排除拉丁语（SpeechBrain 经常误识别为拉丁语）
+if lang_prefix == 'la':
+    low_confidence = True
+    print(f"  ⚠️  检测到拉丁语（可能是误识别），将由 Whisper 自动识别")
+```
+
+**工作流程**：
+```
+SpeechBrain 检测语言
+  ↓
+检测到 'la'（拉丁语）
+  ↓
+强制标记为低置信度
+  ↓
+不传递语言参数给 Whisper
+  ↓
+Whisper 自动识别正确的语言
+```
+
+**效果**：
+- ✅ 避免拉丁语误识别
+- ✅ Whisper 自动识别出正确的语言
+- ✅ 提高识别准确率
+
+**注意**：
+- 如果真的需要识别拉丁语，可以在前端手动指定 `--language la`
+- 或者在重试片段时指定语言代码
+
+---
+
 ## 注意事项
 
 1. **内存占用**：完整音频会加载到内存中
