@@ -236,6 +236,92 @@ for (const audioSegment of audioSegments) {
 - 在 `convertAudioSegments()` 中必须保留 `segment_start_ms` 和 `segment_end_ms` 字段
 - 否则前端会丢失这些信息，导致时间轴计算错误
 
+---
+
+## 7. 片段重试功能
+
+### 问题
+用户可能需要重新识别某个片段，例如：
+- 识别结果不准确
+- 想尝试不同的语言参数
+- 想使用不同的模型
+
+### 解决方案
+
+**新增 `retry_segment.py` 脚本**：
+- 专门用于重新识别单个音频片段
+- 直接调用 Whisper，不使用 VAD
+- 不会触发断点续传逻辑
+
+**工作流程**：
+```
+用户点击重试按钮
+  ↓
+前端发送请求到 /api/retry-segment/<task_id>
+  ↓
+后端调用 retry_segment.py 脚本
+  ↓
+retry_segment.py 直接识别片段音频
+  ↓
+保存结果到 segment_XXXX.json（覆盖原文件）
+  ↓
+后端读取结果并返回给前端
+  ↓
+前端更新该片段的字幕和语言标签
+```
+
+**关键点**：
+1. **独立识别**：不使用 vad_transcribe.py，避免触发 VAD 和断点续传
+2. **覆盖结果**：直接覆盖原来的 segment_XXXX.json 文件
+3. **时间轴处理**：返回相对时间，前端负责转换为绝对时间
+4. **语言参数**：支持用户指定语言代码
+
+**前端实现**：
+```javascript
+// 重试识别片段
+const retrySegment = async (segmentIndex) => {
+  const segment = segments.value[segmentIndex]
+  const language = retryLanguages.value[segmentIndex] || ''
+
+  // 调用 API
+  const response = await fetch(`/api/retry-segment/${taskId}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      segment_file: segment.audio_file,
+      language: language || null,
+      segment_start_ms: segment.segment_start_ms,
+      segment_end_ms: segment.segment_end_ms
+    })
+  })
+
+  // 更新片段数据
+  segments.value[segmentIndex].segments = result.segments
+  segments.value[segmentIndex].detected_language = result.detected_language
+}
+```
+
+**后端实现**：
+```python
+@app.route('/api/retry-segment/<task_id>', methods=['POST'])
+def retry_segment(task_id):
+    # 调用 retry_segment.py 脚本
+    cmd = [
+        './venv/bin/python', 'retry_segment.py',
+        segment_path,
+        '--model', model,
+        '--language', language,  # 可选
+        '--output', json_file
+    ]
+
+    # 执行并返回结果
+    subprocess.run(cmd)
+    return jsonify({
+        'success': True,
+        'segments': segments,
+        'detected_language': language
+    })
+```
+
 ## 注意事项
 
 1. **内存占用**：完整音频会加载到内存中

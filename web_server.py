@@ -378,19 +378,24 @@ def retry_segment(task_id):
         if not os.path.exists(segment_path):
             return jsonify({'success': False, 'error': 'Segment file not found'}), 404
 
-        # 构建命令行参数
+        # 构建命令行参数 - 使用 retry_segment.py 脚本
         cmd = [
-            './venv/bin/python', 'vad_transcribe.py',
+            './venv/bin/python', 'retry_segment.py',
             segment_path,
-            '--model', DEFAULT_CONFIG['model'],
-            '--temp-dir', task_temp_dir
+            '--model', DEFAULT_CONFIG['model']
         ]
 
         # 添加语言参数
         if language:
             cmd.extend(['--language', language])
 
+        # 输出文件路径
+        segment_num = segment_file.replace('segment_', '').replace('.wav', '')
+        json_file = os.path.join(task_temp_dir, f"segment_{segment_num}.json")
+        cmd.extend(['--output', json_file])
+
         print(f"🔄 重试识别片段: {segment_file}")
+        print(f"   语言: {language or '自动检测'}")
         print(f"   命令: {' '.join(cmd)}")
 
         # 执行命令
@@ -407,18 +412,20 @@ def retry_segment(task_id):
 
         if process.returncode == 0:
             # 读取识别结果
-            segment_num = segment_file.replace('segment_', '').replace('.wav', '')
-            json_file = os.path.join(task_temp_dir, f"segment_{segment_num}.json")
-
             if os.path.exists(json_file):
                 with open(json_file, 'r', encoding='utf-8') as f:
                     segment_data = json.load(f)
 
                 # 转换时间戳为绝对时间
+                # Whisper 返回的时间戳是相对于片段的，需要加上片段在原始音频中的起始时间
                 segments = []
                 for seg in segment_data.get('segments', []):
+                    # 计算绝对时间（秒）
+                    absolute_start = segment_start_ms / 1000 + seg['start']
+                    absolute_end = segment_start_ms / 1000 + seg['end']
+
                     segments.append({
-                        'start': seg['start'],
+                        'start': seg['start'],  # 保留相对时间，前端会自己计算绝对时间
                         'end': seg['end'],
                         'text': seg['text']
                     })
