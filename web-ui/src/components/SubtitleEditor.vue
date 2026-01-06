@@ -14,39 +14,41 @@
           :key="segmentIndex"
           class="card bg-base-200"
         >
-          <div class="card-body p-4">
-            <!-- 音频片段标题和播放器 -->
-            <div class="flex items-center gap-4 mb-4">
-              <span class="badge badge-accent badge-lg">片段 {{ segmentIndex + 1 }}</span>
-              <span class="badge badge-info">{{ audioSegment.detected_language || 'unknown' }}</span>
-              <audio
-                :ref="el => audioPlayers[segmentIndex] = el"
-                :src="audioSegment.audioBlobUrl"
-                controls
-                class="flex-1"
-              ></audio>
-              <!-- 重试按钮和语言输入框 -->
-              <div class="flex items-center gap-2">
-                <input
-                  v-model="retryLanguages[segmentIndex]"
-                  type="text"
-                  placeholder="语言代码"
-                  class="input input-bordered input-sm w-20"
-                  :disabled="retryingSegments[segmentIndex]"
-                />
-                <button
-                  @click="retrySegment(segmentIndex)"
-                  class="btn btn-sm btn-primary"
-                  :disabled="retryingSegments[segmentIndex]"
-                >
-                  <span v-if="retryingSegments[segmentIndex]" class="loading loading-spinner loading-xs"></span>
-                  <span v-else>🔄 重试</span>
-                </button>
+          <div class="card-body p-0">
+            <!-- 音频片段标题和播放器 (Sticky Header) -->
+            <div class="sticky top-0 z-10 bg-base-200 p-4 pb-2 shadow-md">
+              <div class="flex items-center gap-4">
+                <span class="badge badge-accent badge-lg">片段 {{ segmentIndex + 1 }}</span>
+                <span class="badge badge-info">{{ audioSegment.detected_language || 'unknown' }}</span>
+                <audio
+                  :ref="el => audioPlayers[segmentIndex] = el"
+                  :src="audioSegment.audioBlobUrl"
+                  controls
+                  class="flex-1"
+                ></audio>
+                <!-- 重试按钮和语言输入框 -->
+                <div class="flex items-center gap-2">
+                  <input
+                    v-model="retryLanguages[segmentIndex]"
+                    type="text"
+                    placeholder="语言代码"
+                    class="input input-bordered input-sm w-20"
+                    :disabled="retryingSegments[segmentIndex]"
+                  />
+                  <button
+                    @click="retrySegment(segmentIndex)"
+                    class="btn btn-sm btn-primary"
+                    :disabled="retryingSegments[segmentIndex]"
+                  >
+                    <span v-if="retryingSegments[segmentIndex]" class="loading loading-spinner loading-xs"></span>
+                    <span v-else>🔄 重试</span>
+                  </button>
+                </div>
               </div>
             </div>
 
             <!-- 该片段的字幕列表 -->
-            <div class="space-y-3 ml-4">
+            <div class="space-y-3 ml-4 p-4 pt-2">
               <div
                 v-for="(subtitle, subIndex) in audioSegment.segments"
                 :key="subIndex"

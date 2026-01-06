@@ -302,9 +302,9 @@ def detect_language_for_segments(audio_file: str,
             low_confidence = confidence < confidence_threshold
 
             # 排除拉丁语（SpeechBrain 经常误识别为拉丁语）
-            if lang_prefix == 'la':
+            if lang_prefix in ('la', 'cy'):
                 low_confidence = True
-                print(f"  ⚠️  检测到拉丁语（可能是误识别），将由 Whisper 自动识别")
+                print(f"  ⚠️  检测到拉丁语或威尔士语（可能是误识别），将由 Whisper 自动识别")
 
             segment_info = {
                 'segment': (start_ms, end_ms),
