@@ -467,6 +467,161 @@ def retry_segment(task_id):
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+@app.route('/api/transliterate', methods=['POST'])
+def transliterate_text():
+    """
+    文本音译API
+    接收文本和语言，返回罗马音音译结果
+    """
+    try:
+        data = request.get_json()
+        text = data.get('text', '')
+        language = data.get('language', '')
+        
+        if not text:
+            return jsonify({'success': False, 'error': 'No text provided'}), 400
+        
+        # 导入音译函数（与vad_transcribe.py中相同的逻辑）
+        try:
+            from pykakasi import kakasi
+            PYKAKASI_AVAILABLE = True
+        except ImportError:
+            PYKAKASI_AVAILABLE = False
+        
+        try:
+            from transliterate import translit
+            TRANSLITERATE_AVAILABLE = True
+        except ImportError:
+            TRANSLITERATE_AVAILABLE = False
+        
+        result = ''
+        method = ''
+        
+        # 日语使用 pykakasi
+        if language in ['ja', 'jp', 'japanese'] and PYKAKASI_AVAILABLE:
+            try:
+                kks = kakasi()
+                converted = kks.convert(text)
+                result = ' '.join([item['hepburn'] for item in converted])
+                method = 'pykakasi'
+            except Exception as e:
+                print(f"❌ Pykakasi 转换失败: {e}")
+                if TRANSLITERATE_AVAILABLE:
+                    result = translit(text, reversed=True)
+                    method = 'fallback'
+        # 俄语等西里尔字母语言
+        elif language in ['ru', 'uk', 'be'] and TRANSLITERATE_AVAILABLE:
+            try:
+                result = translit(text, language, reversed=True)
+                method = 'transliterate'
+            except:
+                pass
+        # 其他非拉丁语言
+        elif TRANSLITERATE_AVAILABLE and any(ord(c) > 127 for c in text):
+            try:
+                result = translit(text, reversed=True)
+                method = 'transliterate_auto'
+            except:
+                pass
+        
+        return jsonify({
+            'success': True,
+            'original': text,
+            'transliterated': result,
+            'language': language,
+            'method': method
+        })
+            
+    except Exception as e:
+        print(f"⚠️ 音译失败: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/transliterate-batch', methods=['POST'])
+def transliterate_batch():
+    """
+    批量音译API
+    接收多个文本和语言，返回批量音译结果
+    """
+    try:
+        data = request.get_json()
+        items = data.get('items', [])  # [{"text": "...", "language": "ja"}, ...]
+        
+        if not items:
+            return jsonify({'success': False, 'error': 'No items provided'}), 400
+        
+        # 导入音译库
+        try:
+            from pykakasi import kakasi
+            PYKAKASI_AVAILABLE = True
+            kks = kakasi()
+        except ImportError:
+            PYKAKASI_AVAILABLE = False
+            kks = None
+        
+        try:
+            from transliterate import translit
+            TRANSLITERATE_AVAILABLE = True
+        except ImportError:
+            TRANSLITERATE_AVAILABLE = False
+        
+        results = []
+        
+        for item in items:
+            text = item.get('text', '')
+            language = item.get('language', '')
+            
+            if not text:
+                results.append({'transliterated': '', 'method': 'empty'})
+                continue
+            
+            result = ''
+            method = ''
+            
+            # 日语使用 pykakasi
+            if language in ['ja', 'jp', 'japanese'] and PYKAKASI_AVAILABLE:
+                try:
+                    converted = kks.convert(text)
+                    result = ' '.join([item['hepburn'] for item in converted])
+                    method = 'pykakasi'
+                except Exception as e:
+                    if TRANSLITERATE_AVAILABLE:
+                        result = translit(text, reversed=True)
+                        method = 'fallback'
+            # 俄语等西里尔字母语言
+            elif language in ['ru', 'uk', 'be'] and TRANSLITERATE_AVAILABLE:
+                try:
+                    result = translit(text, language, reversed=True)
+                    method = 'transliterate'
+                except:
+                    pass
+            # 其他非拉丁语言
+            elif TRANSLITERATE_AVAILABLE and any(ord(c) > 127 for c in text):
+                try:
+                    result = translit(text, reversed=True)
+                    method = 'transliterate_auto'
+                except:
+                    pass
+            
+            results.append({
+                'transliterated': result,
+                'method': method
+            })
+        
+        return jsonify({
+            'success': True,
+            'results': results
+        })
+            
+    except Exception as e:
+        print(f"⚠️ 批量音译失败: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 if __name__ == '__main__':
     print("🚀 WhisperSubtitle Web Server 启动中...")
     print("📍 访问地址: http://localhost:5002")

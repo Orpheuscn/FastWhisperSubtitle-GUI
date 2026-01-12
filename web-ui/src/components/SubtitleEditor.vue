@@ -71,6 +71,11 @@
                   <!-- 字幕文本 -->
                   <div v-if="!isEditing(segmentIndex, subIndex)" @click="startEdit(segmentIndex, subIndex)" class="cursor-pointer">
                     <p class="text-sm leading-relaxed">{{ subtitle.text }}</p>
+                    <!-- 音译文本显示（后端生成） -->
+                    <p v-if="subtitle.transliterated" 
+                       class="text-xs leading-relaxed text-base-content/50 italic mt-1 pl-2 border-l-2 border-base-content/20">
+                      {{ subtitle.transliterated }}
+                    </p>
                   </div>
                   <div v-else class="space-y-2">
                     <textarea
@@ -109,7 +114,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 
 const props = defineProps({
   taskId: String,
@@ -127,11 +132,17 @@ const audioBlobUrls = ref([])
 const retryLanguages = ref({})  // 每个片段的重试语言
 const retryingSegments = ref({})  // 正在重试的片段
 
+// API基础URL
+const API_BASE = 'http://localhost:5002/api'
+
 // 将 base64 音频数据转换为 Blob URL
 const convertAudioSegments = () => {
   if (!props.audioSegments) return
 
-  segments.value = props.audioSegments.map((segment) => {
+  let totalSubtitles = 0
+  let subtitlesWithTransliteration = 0
+
+  segments.value = props.audioSegments.map((segment, index) => {
     // 将 base64 转换为 Blob
     const audioData = segment.audio_data
     if (audioData) {
@@ -145,17 +156,51 @@ const convertAudioSegments = () => {
       const blobUrl = URL.createObjectURL(blob)
       audioBlobUrls.value.push(blobUrl)
 
+      const detectedLang = segment.detected_language || 'unknown'
+      
+      // 统计音译数据
+      segment.segments.forEach(sub => {
+        totalSubtitles++
+        if (sub.transliterated) {
+          subtitlesWithTransliteration++
+        }
+      })
+      
+      // 调试信息
+      console.log(`[片段 ${index + 1}] 语言: ${detectedLang}, 字幕数: ${segment.segments.length}`)
+      // 检查第一条字幕
+      if (segment.segments.length > 0) {
+        const firstSub = segment.segments[0]
+        console.log(`  第一条字幕: "${firstSub.text.substring(0, 30)}..."`)
+        console.log(`  是否有音译: ${!!firstSub.transliterated}`)
+        if (firstSub.transliterated) {
+          console.log(`  音译内容: "${firstSub.transliterated.substring(0, 50)}..."`)
+        }
+      }
+
       return {
         audio_file: segment.audio_file,
         audioBlobUrl: blobUrl,
-        segment_start_ms: segment.segment_start_ms || 0,  // 保留片段起始时间
-        segment_end_ms: segment.segment_end_ms || 0,      // 保留片段结束时间
-        detected_language: segment.detected_language || 'unknown',  // 保留 Whisper 识别的语言
+        segment_start_ms: segment.segment_start_ms || 0,
+        segment_end_ms: segment.segment_end_ms || 0,
+        detected_language: detectedLang,
         segments: segment.segments
       }
     }
     return segment
   })
+  
+  console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`)
+  console.log(`📊 音译数据统计:`)
+  console.log(`   总字幕数: ${totalSubtitles}`)
+  console.log(`   有音译的: ${subtitlesWithTransliteration}`)
+  console.log(`   没有音译的: ${totalSubtitles - subtitlesWithTransliteration}`)
+  if (subtitlesWithTransliteration === 0) {
+    console.error(`❌ 所有字幕都没有音译数据！`)
+    console.error(`   原因: 您使用的是旧的识别结果（在添加音译功能之前生成的）`)
+    console.error(`   解决: 重新识别音频，或点击"🔄 重试"按钮重新识别某个片段`)
+  }
+  console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`)
 }
 
 // 组件挂载时转换音频数据

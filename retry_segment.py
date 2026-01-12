@@ -12,6 +12,55 @@ import sys
 import torch
 from faster_whisper import WhisperModel
 
+# 多语言音译支持
+try:
+    from pykakasi import kakasi
+    PYKAKASI_AVAILABLE = True
+    _kakasi_instance = None
+    def get_kakasi():
+        global _kakasi_instance
+        if _kakasi_instance is None:
+            _kakasi_instance = kakasi()
+        return _kakasi_instance
+except ImportError:
+    PYKAKASI_AVAILABLE = False
+
+try:
+    from transliterate import translit
+    TRANSLITERATE_AVAILABLE = True
+except ImportError:
+    TRANSLITERATE_AVAILABLE = False
+
+def transliterate_text(text: str, language: str) -> str:
+    """根据语言将文本转换为罗马音"""
+    if not text:
+        return ""
+    
+    # 日语使用 pykakasi
+    if language in ['ja', 'jp', 'japanese'] and PYKAKASI_AVAILABLE:
+        try:
+            kks = get_kakasi()
+            result = kks.convert(text)
+            return ' '.join([item['hepburn'] for item in result])
+        except:
+            pass
+    
+    # 俄语等西里尔字母语言
+    if language in ['ru', 'uk', 'be'] and TRANSLITERATE_AVAILABLE:
+        try:
+            return translit(text, language, reversed=True)
+        except:
+            pass
+    
+    # 其他非拉丁语言
+    if TRANSLITERATE_AVAILABLE and any(ord(c) > 127 for c in text):
+        try:
+            return translit(text, reversed=True)
+        except:
+            pass
+    
+    return ""
+
 
 def transcribe_segment(audio_file: str, language: str = None, model: str = './models/turbo', output_file: str = None):
     """
@@ -62,11 +111,22 @@ def transcribe_segment(audio_file: str, language: str = None, model: str = './mo
         full_text_parts = []
         
         for segment in segments_generator:
+            # 生成音译
+            transliterated = transliterate_text(segment.text, info.language)
+            
+            # 调试日志（第一条字幕）
+            if len(segments_list) == 0:
+                print(f"🔍 音译调试:")
+                print(f"   语言: {info.language}")
+                print(f"   原文: {segment.text[:50]}...")
+                print(f"   音译: {transliterated[:50] if transliterated else '(空)'}")
+            
             segment_dict = {
                 'id': len(segments_list),
                 'start': segment.start,
                 'end': segment.end,
                 'text': segment.text,
+                'transliterated': transliterated,  # 音译文本
                 'avg_logprob': segment.avg_logprob,
                 'compression_ratio': segment.compression_ratio,
                 'no_speech_prob': segment.no_speech_prob
