@@ -262,10 +262,8 @@ const cancelEdit = () => {
 
 // 删除字幕
 const deleteSubtitle = (segmentIndex, subIndex) => {
-  if (confirm('确定要删除这条字幕吗？')) {
-    segments.value[segmentIndex].segments.splice(subIndex, 1)
-    emit('update:segments', segments.value)
-  }
+  segments.value[segmentIndex].segments.splice(subIndex, 1)
+  emit('update:segments', segments.value)
 }
 
 // 重试识别片段
@@ -274,7 +272,7 @@ const retrySegment = async (segmentIndex) => {
   const language = retryLanguages.value[segmentIndex] || ''
 
   if (!segment || !segment.audio_file) {
-    alert('无法找到片段信息')
+    console.error('无法找到片段信息')
     return
   }
 
@@ -301,13 +299,19 @@ const retrySegment = async (segmentIndex) => {
       // 更新片段数据
       segments.value[segmentIndex].segments = result.segments
       segments.value[segmentIndex].detected_language = result.detected_language
-      alert('重试成功！')
+      
+      // 输出调试信息
+      console.log('✅ 重试成功！')
+      console.log(`   检测语言: ${result.detected_language}`)
+      console.log(`   字幕数量: ${result.segments.length}`)
+      if (result.segments.length > 0 && result.segments[0].transliterated) {
+        console.log(`   音译示例: ${result.segments[0].transliterated.substring(0, 50)}`)
+      }
     } else {
-      alert(`重试失败: ${result.error}`)
+      console.error(`❌ 重试失败: ${result.error}`)
     }
   } catch (error) {
-    console.error('重试失败:', error)
-    alert(`重试失败: ${error.message}`)
+    console.error('❌ 重试失败:', error)
   } finally {
     retryingSegments.value[segmentIndex] = false
   }

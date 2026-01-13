@@ -447,7 +447,8 @@ def retry_segment(task_id):
                     segments.append({
                         'start': seg['start'],  # 保留相对时间，前端会自己计算绝对时间
                         'end': seg['end'],
-                        'text': seg['text']
+                        'text': seg['text'],
+                        'transliterated': seg.get('transliterated', '')  # 包含音译文本
                     })
 
                 return jsonify({
