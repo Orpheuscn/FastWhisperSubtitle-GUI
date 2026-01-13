@@ -25,65 +25,8 @@ from speechbrain.inference.classifiers import EncoderClassifier
 # 导入 faster-whisper
 from faster_whisper import WhisperModel
 
-# 多语言音译支持
-try:
-    from pykakasi import kakasi
-    PYKAKASI_AVAILABLE = True
-    _kakasi_instance = None
-    def get_kakasi():
-        global _kakasi_instance
-        if _kakasi_instance is None:
-            _kakasi_instance = kakasi()
-        return _kakasi_instance
-except ImportError:
-    PYKAKASI_AVAILABLE = False
-    print("⚠️  pykakasi 未安装，日语音译功能将不可用")
-
-try:
-    from transliterate import translit
-    TRANSLITERATE_AVAILABLE = True
-except ImportError:
-    TRANSLITERATE_AVAILABLE = False
-    print("⚠️  transliterate 未安装，部分语言音译功能将不可用")
-
-def transliterate_text(text: str, language: str) -> str:
-    """
-    根据语言将文本转换为罗马音
-    :param text: 原文本
-    :param language: 语言代码（如 'ja', 'zh', 'ru' 等）
-    :return: 罗马音文本
-    """
-    if not text:
-        return ""
-    
-    # 日语使用 pykakasi（最准确）
-    if language in ['ja', 'jp', 'japanese'] and PYKAKASI_AVAILABLE:
-        try:
-            kks = get_kakasi()
-            result = kks.convert(text)
-            romaji = ' '.join([item['hepburn'] for item in result])
-            return romaji
-        except Exception as e:
-            print(f"⚠️  日语音译失败: {e}")
-            import traceback
-            traceback.print_exc()
-    
-    # 俄语、乌克兰语等西里尔字母语言
-    if language in ['ru', 'uk', 'be'] and TRANSLITERATE_AVAILABLE:
-        try:
-            return translit(text, language, reversed=True)
-        except Exception as e:
-            print(f"⚠️  {language} 音译失败: {e}")
-    
-    # 其他语言使用通用方法（如果包含非拉丁字符）
-    if TRANSLITERATE_AVAILABLE and any(ord(c) > 127 for c in text):
-        try:
-            # 尝试自动检测并音译
-            return translit(text, reversed=True)
-        except Exception as e:
-            pass
-    
-    return ""
+# 导入音译模块
+from transliteration import transliterate_text
 
 
 def extract_audio(input_file: str, output_audio: str) -> None:

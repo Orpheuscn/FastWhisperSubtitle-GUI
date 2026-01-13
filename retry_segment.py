@@ -12,54 +12,8 @@ import sys
 import torch
 from faster_whisper import WhisperModel
 
-# 多语言音译支持
-try:
-    from pykakasi import kakasi
-    PYKAKASI_AVAILABLE = True
-    _kakasi_instance = None
-    def get_kakasi():
-        global _kakasi_instance
-        if _kakasi_instance is None:
-            _kakasi_instance = kakasi()
-        return _kakasi_instance
-except ImportError:
-    PYKAKASI_AVAILABLE = False
-
-try:
-    from transliterate import translit
-    TRANSLITERATE_AVAILABLE = True
-except ImportError:
-    TRANSLITERATE_AVAILABLE = False
-
-def transliterate_text(text: str, language: str) -> str:
-    """根据语言将文本转换为罗马音"""
-    if not text:
-        return ""
-    
-    # 日语使用 pykakasi
-    if language in ['ja', 'jp', 'japanese'] and PYKAKASI_AVAILABLE:
-        try:
-            kks = get_kakasi()
-            result = kks.convert(text)
-            return ' '.join([item['hepburn'] for item in result])
-        except:
-            pass
-    
-    # 俄语等西里尔字母语言
-    if language in ['ru', 'uk', 'be'] and TRANSLITERATE_AVAILABLE:
-        try:
-            return translit(text, language, reversed=True)
-        except:
-            pass
-    
-    # 其他非拉丁语言
-    if TRANSLITERATE_AVAILABLE and any(ord(c) > 127 for c in text):
-        try:
-            return translit(text, reversed=True)
-        except:
-            pass
-    
-    return ""
+# 导入音译模块
+from transliteration import transliterate_text
 
 
 def transcribe_segment(audio_file: str, language: str = None, model: str = './models/turbo', output_file: str = None):

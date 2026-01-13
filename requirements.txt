@@ -15,9 +15,10 @@ huggingface-hub>=0.20.0,<1.0.0
 flask>=3.0.0
 flask-cors>=6.0.0
 
-# 多语言音译支持
+# 多语言音译支持（混合方案）
 pykakasi>=2.3.0  # 日语音译
-transliterate>=1.10.2  # 俄语等其他语言音译
+aksharamukha>=2.3  # 希伯来语和印度语系音译
+unidecode>=1.4.0  # 其他语言通用音译（降级方案）
 
 # 注意：
 # - faster-whisper 用于语音识别（替代了原来的 openai-whisper 命令行工具）
