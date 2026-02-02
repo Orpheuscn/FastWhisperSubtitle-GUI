@@ -90,35 +90,64 @@ const handleClose = () => {
 </script>
 
 <template>
-  <div v-if="isOpen" class="modal modal-open">
-    <div class="modal-box relative">
-      <label @click="handleClose" class="btn btn-sm btn-circle absolute right-2 top-2">✕</label>
-      <h3 class="text-lg font-bold mb-4">✂️ 手动添加片段</h3>
-      
-      <div class="form-control w-full mb-4">
-        <label class="label">
-          <span class="label-text">开始时间</span>
-        </label>
-        <input v-model="startTime" type="text" placeholder="例如: 00:01:19,347 或 12.5" class="input input-bordered w-full font-mono" />
+  <div v-if="isOpen" class="modal modal-open animate-in fade-in duration-200">
+    <div class="modal-box relative max-w-lg p-0 overflow-hidden rounded-2xl shadow-2xl">
+      <!-- Modal Header -->
+      <div class="bg-primary/5 p-6 border-b border-base-200">
+        <button @click="handleClose" class="btn btn-sm btn-circle btn-ghost absolute right-4 top-4">✕</button>
+        <h3 class="text-xl font-bold flex items-center gap-2">
+          <span>✂️</span>
+          手动识别片段
+        </h3>
+        <p class="text-base-content/60 text-sm mt-1">精确指定时间范围进行语音识别</p>
       </div>
       
-      <div class="form-control w-full mb-4">
-        <label class="label">
-          <span class="label-text">结束时间</span>
-        </label>
-        <input v-model="endTime" type="text" placeholder="例如: 00:01:21,787 或 15.0" class="input input-bordered w-full font-mono" />
+      <!-- Modal Body -->
+      <div class="p-8 space-y-6">
+        <div class="grid grid-cols-2 gap-6">
+          <div class="form-control w-full">
+            <label class="label">
+              <span class="label-text font-medium">开始时间</span>
+            </label>
+            <input v-model="startTime" type="text" placeholder="00:01:19,347" class="input input-bordered focus:input-primary w-full" />
+          </div>
+          
+          <div class="form-control w-full">
+            <label class="label">
+              <span class="label-text font-medium">结束时间</span>
+            </label>
+            <input v-model="endTime" type="text" placeholder="00:01:21,787" class="input input-bordered focus:input-primary w-full" />
+          </div>
+        </div>
+        
+        <div class="form-control w-full">
+          <label class="label">
+            <span class="label-text font-medium">识别语言 (可选)</span>
+          </label>
+          <input v-model="language" type="text" placeholder="例如: zh, en, ja" class="input input-bordered focus:input-primary w-full" />
+          <label class="label">
+            <span class="label-text-alt text-base-content/40">留空将自动检测语言</span>
+          </label>
+        </div>
+
+        <div class="p-4 bg-base-200/50 rounded-xl space-y-2">
+          <p class="text-xs font-bold uppercase tracking-wider opacity-40">支持格式示例</p>
+          <div class="grid grid-cols-2 gap-2 text-xs opacity-70">
+            <span>SRT: 00:01:19,347</span>
+            <span>分秒: 01:19.347</span>
+            <span>秒数: 79.347</span>
+          </div>
+        </div>
       </div>
       
-      <div class="form-control w-full mb-6">
-        <label class="label">
-          <span class="label-text">语言 (可选)</span>
-        </label>
-        <input v-model="language" type="text" placeholder="例如: zh, en" class="input input-bordered w-full" />
-      </div>
-      
-      <div class="modal-action">
-        <button @click="handleSubmit" class="btn btn-primary">识别片段</button>
+      <!-- Modal Footer -->
+      <div class="p-6 border-t border-base-200 flex justify-end gap-3 bg-base-50/30">
+        <button @click="handleClose" class="btn btn-ghost px-6">取消</button>
+        <button @click="handleSubmit" class="btn btn-primary px-8 shadow-lg shadow-primary/20">开始识别</button>
       </div>
     </div>
+    <div class="modal-backdrop bg-black/60 backdrop-blur-sm" @click="handleClose"></div>
   </div>
 </template>
+
+

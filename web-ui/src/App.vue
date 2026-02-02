@@ -275,160 +275,170 @@ const handleManualSegmentSubmit = async (data) => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-base-200 p-6">
-    <div class="max-w-5xl mx-auto space-y-6">
-      <div class="text-center py-4">
-        <h1 class="text-5xl font-bold">🎬 WhisperSubtitle</h1>
-      </div>
+  <div class="min-h-screen bg-base-200 p-4 md:p-8">
+    <div class="max-w-5xl mx-auto space-y-8">
+      <!-- Header Section -->
+      <header class="text-center space-y-2 py-8">
+        <h1 class="text-5xl font-black bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
+          FastWhisperSubtitle
+        </h1>
+        <p class="text-base-content/60 text-lg">快速、精准的高级字幕生成工具</p>
+      </header>
 
-      <!-- 手动片段识别状态提示 -->
-      <div v-if="manualSegmentStatus" class="alert shadow-lg" :class="{
+      <!-- Status Alerts -->
+      <div v-if="manualSegmentStatus" class="alert shadow-lg border-none" :class="{
         'alert-info': isManualProcessing,
         'alert-success': !isManualProcessing && manualSegmentStatus.includes('完成'),
         'alert-error': manualSegmentStatus.includes('失败')
       }">
-        <div class="flex items-center gap-3">
-          <span v-if="isManualProcessing" class="loading loading-spinner loading-md"></span>
-          <span v-else-if="manualSegmentStatus.includes('完成')" class="text-2xl">✅</span>
-          <span v-else class="text-2xl">❌</span>
-          <span class="text-lg font-semibold">{{ manualSegmentStatus }}</span>
+        <span v-if="isProcessing" class="loading loading-spinner"></span>
+        <svg v-else xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="stroke-current shrink-0 w-6 h-6">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+        </svg>
+        <div>
+          <h3 class="font-bold">{{ manualSegmentStatus }}</h3>
         </div>
       </div>
 
-      <div class="card bg-base-100 shadow-xl">
-        <div class="card-body space-y-6">
-          <!-- 文件选择区域 -->
+      <main class="card bg-base-100 shadow-2xl overflow-visible">
+        <div class="card-body p-6 md:p-10 space-y-8">
+          <!-- File Selection Area -->
           <div
-            class="border-2 border-dashed border-accent rounded-xl p-16 text-center cursor-pointer hover:bg-base-200 hover:border-accent-focus transition-all"
-            :class="{ 'bg-accent/5 border-accent-focus': fileName }"
+            class="group relative border-2 border-dashed border-primary/30 rounded-3xl p-12 text-center cursor-pointer hover:border-primary hover:bg-primary/5 transition-all duration-300"
+            :class="{ 'bg-primary/10 border-primary': fileName }"
             @click="$refs.fileInput.click()"
             @drop="handleDrop"
             @dragover.prevent
           >
-            <div class="text-7xl mb-6">{{ fileName ? '✅' : '📁' }}</div>
-            <div class="text-xl font-semibold" v-if="!fileName">拖拽文件或点击选择</div>
-            <div v-else class="space-y-3">
-              <div class="font-bold text-2xl text-accent">{{ fileName }}</div>
-              <div class="text-sm opacity-60 mt-2">文件已选择，点击下方按钮开始处理</div>
+            <div class="flex flex-col items-center gap-4">
+              <div class="w-20 h-20 rounded-2xl bg-primary/10 flex items-center justify-center text-4xl group-hover:scale-110 transition-transform duration-300">
+                {{ fileName ? '📄' : '📤' }}
+              </div>
+              <div v-if="!fileName" class="space-y-1">
+                <p class="text-xl font-bold">点击或拖拽音频文件</p>
+                <p class="text-sm opacity-50">支持 MP3, WAV, MP4, MKV 等常见格式</p>
+              </div>
+              <div v-else class="space-y-1">
+                <p class="text-xl font-bold text-primary">{{ fileName }}</p>
+                <p class="text-sm opacity-50">已选择，点击可更换</p>
+              </div>
             </div>
           </div>
           <input ref="fileInput" type="file" class="hidden" @change="handleFileSelect" />
 
-          <!-- 高级设置折叠区域 -->
-          <div class="collapse collapse-arrow bg-base-200">
+          <!-- Advanced Settings -->
+          <div class="collapse collapse-arrow bg-base-200 rounded-2xl">
             <input type="checkbox" v-model="showAdvanced" />
-            <div class="collapse-title text-lg font-medium">
-              ⚙️ 高级设置
+            <div class="collapse-title text-lg font-bold flex items-center gap-2">
+              <span>⚙️</span>
+              配置与选项
             </div>
             <div class="collapse-content">
-              <div class="space-y-4 pt-4">
-                <!-- 第一行 -->
-                <div class="grid grid-cols-2 gap-6">
-                  <div class="form-control w-full">
-                    <label class="label pb-2">
-                      <span class="label-text font-semibold text-base">模型</span>
-                    </label>
-                    <select v-model="config.model" class="select select-bordered select-accent w-full h-14 text-base px-4">
-                      <option value="./models/base">base (快速)</option>
-                      <option value="./models/turbo">turbo (推荐)</option>
-                    </select>
-                  </div>
-                  <div class="form-control w-full">
-                    <label class="label pb-2">
-                      <span class="label-text font-semibold text-base">语言</span>
-                    </label>
-                    <input v-model="config.language" type="text" placeholder="自动检测 (如: en, zh)" class="input input-bordered input-accent w-full h-14 text-base px-4" />
-                  </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
+                <div class="form-control w-full">
+                  <label class="label">
+                    <span class="label-text font-bold">识别语言</span>
+                    <span class="label-text-alt opacity-50">留空则自动检测</span>
+                  </label>
+                  <input v-model="config.language" type="text" placeholder="例如: en, zh" class="input input-bordered focus:input-primary w-full" />
                 </div>
 
-                <!-- 第二行 -->
-                <div class="grid grid-cols-2 gap-6">
-                  <div class="form-control w-full">
-                    <label class="label pb-2">
-                      <span class="label-text font-semibold text-base">输出语言过滤</span>
-                    </label>
-                    <input v-model="config.output" type="text" placeholder="空格分隔 (如: en zh)" class="input input-bordered input-accent w-full h-14 text-base px-4" />
-                  </div>
-                  <div class="form-control w-full">
-                    <label class="label pb-2">
-                      <span class="label-text font-semibold text-base">静音阈值 (秒)</span>
-                    </label>
-                    <input v-model.number="config.silence_threshold" type="number" step="0.1" class="input input-bordered input-accent w-full h-14 text-base px-4" />
-                  </div>
+                <div class="form-control w-full">
+                  <label class="label">
+                    <span class="label-text font-bold">Whisper 模型</span>
+                  </label>
+                  <select v-model="config.model" class="select select-bordered focus:select-primary w-full">
+                    <option value="./models/base">Base (超快)</option>
+                    <option value="./models/turbo">Turbo (平衡 - 推荐)</option>
+                    <option value="./models/large-v3">Large V3 (最精准)</option>
+                  </select>
                 </div>
 
-                <!-- 第三行 -->
-                <div class="grid grid-cols-2 gap-6">
-                  <div class="form-control w-full">
-                    <label class="label pb-2">
-                      <span class="label-text font-semibold text-base">语音填充 (毫秒)</span>
-                    </label>
-                    <input v-model.number="config.speech_pad" type="number" class="input input-bordered input-accent w-full h-14 text-base px-4" />
-                  </div>
+                <div class="form-control w-full">
+                  <label class="label">
+                    <span class="label-text font-bold">输出语言过滤</span>
+                    <span class="label-text-alt opacity-50">仅保留特定语言</span>
+                  </label>
+                  <input v-model="config.output" type="text" placeholder="空格分隔 (如: en zh)" class="input input-bordered focus:input-primary w-full" />
                 </div>
 
-                <!-- 第四行 - 复选框 -->
-                <div class="grid grid-cols-2 gap-6 pt-2">
-                  <div class="form-control">
-                    <label class="label cursor-pointer justify-start gap-4 py-4 hover:bg-base-200 rounded-lg px-2">
-                      <input type="checkbox" v-model="config.strict" class="checkbox checkbox-accent checkbox-lg" />
-                      <span class="label-text font-semibold text-base">严格模式 (质量过滤)</span>
-                    </label>
-                  </div>
-                  <div class="form-control">
-                    <label class="label cursor-pointer justify-start gap-4 py-4 hover:bg-base-200 rounded-lg px-2">
-                      <input type="checkbox" v-model="config.force_redetect" class="checkbox checkbox-accent checkbox-lg" />
-                      <span class="label-text font-semibold text-base">强制重新检测</span>
-                    </label>
-                  </div>
+                <div class="form-control w-full">
+                  <label class="label">
+                    <span class="label-text font-bold">静音阈值 (秒)</span>
+                  </label>
+                  <input v-model.number="config.silence_threshold" type="number" step="0.1" class="input input-bordered focus:input-primary w-full" />
+                </div>
+
+                <div class="form-control w-full">
+                  <label class="label">
+                    <span class="label-text font-bold">语音填充 (毫秒)</span>
+                  </label>
+                  <input v-model.number="config.speech_pad" type="number" class="input input-bordered focus:input-primary w-full" />
+                </div>
+
+                <div class="flex flex-col gap-3 justify-center">
+                  <label class="label cursor-pointer justify-start gap-4 p-0 group/check">
+                    <input type="checkbox" v-model="config.strict" class="checkbox checkbox-primary border-2 border-primary/50" />
+                    <span class="label-text font-medium group-hover/check:text-primary transition-colors">严格模式 (质量过滤)</span>
+                  </label>
+                  <label class="label cursor-pointer justify-start gap-4 p-0 group/check">
+                    <input type="checkbox" v-model="config.force_redetect" class="checkbox checkbox-primary border-2 border-primary/50" />
+                    <span class="label-text font-medium group-hover/check:text-primary transition-colors">强制重新检测</span>
+                  </label>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- 开始按钮 -->
-          <button
-            @click="startTranscription"
-            class="btn btn-accent w-full text-xl h-20 font-bold shadow-lg hover:shadow-xl transition-all"
-            :class="{ 'btn-disabled': !selectedFile || isProcessing }"
-            :disabled="!selectedFile || isProcessing"
-          >
-            <span v-if="isProcessing" class="loading loading-spinner loading-lg"></span>
-            <span v-if="!isProcessing" class="text-3xl">🚀</span>
-            <span class="text-xl">{{ isProcessing ? '处理中...' : '开始生成字幕' }}</span>
-          </button>
+          <!-- Action Button -->
+          <div class="card-actions">
+            <button
+              @click="startTranscription"
+              class="btn btn-primary btn-lg btn-block h-16 text-lg font-bold gap-3 shadow-lg shadow-primary/20"
+              :class="{ 'loading': isProcessing }"
+              :disabled="!selectedFile || isProcessing"
+            >
+              <span v-if="!isProcessing" class="text-2xl">⚡</span>
+              {{ isProcessing ? '处理中... 请稍候' : '一键生成字幕' }}
+            </button>
+          </div>
 
-          <!-- 状态显示 -->
-          <div v-if="taskStatus && taskStatus !== 'completed'" class="mt-6">
-            <div class="flex items-center gap-3 justify-center">
-              <span class="badge badge-lg" :class="statusBadge.class">{{ statusBadge.text }}</span>
+          <!-- Progress / Status bar -->
+          <div v-if="taskStatus && taskStatus !== 'completed'" class="flex flex-col items-center gap-3 py-4">
+            <div class="flex items-center gap-2">
+               <span class="loading loading-dots loading-md text-primary"></span>
+               <span class="badge badge-lg font-medium" :class="statusBadge.class">{{ statusBadge.text }}</span>
             </div>
+            <progress class="progress progress-primary w-full max-w-md" v-if="taskStatus === 'running'"></progress>
           </div>
         </div>
-      </div>
+      </main>
 
-      <!-- 字幕编辑器 -->
-      <div v-if="audioSegments.length > 0" class="mt-8">
+      <!-- Editor Section -->
+      <section v-if="audioSegments.length > 0" class="animate-in fade-in slide-in-from-bottom-5 duration-500">
         <SubtitleEditor
           :task-id="taskId"
           :audio-segments="audioSegments"
           @update:segments="handleSegmentsUpdate"
         />
+      </section>
+    </div>
+
+    <!-- Floating Action Button -->
+    <div v-if="taskStatus === 'completed'" class="fixed bottom-10 right-10">
+      <div class="tooltip tooltip-left" data-tip="手动添加片段">
+        <button 
+          @click="showManualModal = true"
+          class="btn btn-circle btn-accent btn-lg shadow-2xl hover:scale-110 transition-transform"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+          </svg>
+        </button>
       </div>
     </div>
 
-    <!-- 悬浮按钮 -->
-    <div v-if="taskStatus === 'completed'" class="fixed bottom-8 right-8">
-      <button 
-        @click="showManualModal = true"
-        class="btn btn-circle btn-primary btn-lg shadow-xl hover:scale-110 transition-transform"
-        title="手动添加片段"
-      >
-        <span class="text-3xl">➕</span>
-      </button>
-    </div>
-
-    <!-- 手动添加片段模态框 -->
+    <!-- Modals -->
     <ManualSegmentModal
       :is-open="showManualModal"
       @close="showManualModal = false"
@@ -436,3 +446,4 @@ const handleManualSegmentSubmit = async (data) => {
     />
   </div>
 </template>
+

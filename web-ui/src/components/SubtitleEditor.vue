@@ -1,96 +1,105 @@
 <template>
-  <div class="card bg-base-100 shadow-xl">
-    <div class="card-body">
-      <h2 class="card-title text-2xl mb-4">
-        <span class="text-accent">📝</span>
-        字幕编辑器
-      </h2>
+  <div class="card bg-base-100 shadow-2xl border border-base-content/5 overflow-hidden">
+    <div class="card-body p-0">
+      <!-- Header -->
+      <div class="p-6 md:p-8 border-b border-base-200 flex justify-between items-center bg-base-50/50">
+        <h2 class="card-title text-3xl font-black">
+          <span class="p-3 rounded-2xl bg-accent/10 text-accent">📝</span>
+          字幕在线编辑器
+        </h2>
+        <div class="badge badge-lg badge-ghost gap-2 px-4 py-4">
+          共 {{ segments.length }} 个片段
+        </div>
+      </div>
 
-      <!-- 音频片段列表 -->
-      <div class="space-y-6 max-h-[800px] overflow-y-auto">
-        <!-- 每个音频片段 -->
+      <!-- Segment List -->
+      <div class="space-y-12 max-h-[1000px] overflow-y-auto">
         <div
           v-for="(audioSegment, segmentIndex) in segments"
           :key="segmentIndex"
-          class="card bg-base-200"
+          class="group/segment relative bg-base-200/50 rounded-3xl border border-base-200 transition-all hover:border-primary/20 mx-6 md:mx-8"
+          :class="{'mt-8': segmentIndex === 0, 'mb-8': segmentIndex === segments.length - 1}"
         >
-          <div class="card-body p-0">
-            <!-- 音频片段标题和播放器 (Sticky Header) -->
-            <div class="sticky top-0 z-10 bg-base-200 p-4 pb-2 shadow-md">
-              <div class="flex items-center gap-4">
-                <span class="badge badge-accent badge-lg">片段 {{ segmentIndex + 1 }}</span>
-                <span class="badge badge-info">{{ audioSegment.detected_language || 'unknown' }}</span>
-                <audio
-                  :ref="el => audioPlayers[segmentIndex] = el"
-                  :src="audioSegment.audioBlobUrl"
-                  controls
-                  class="flex-1"
-                ></audio>
-                <!-- 重试按钮和语言输入框 -->
-                <div class="flex items-center gap-2">
-                  <input
-                    v-model="retryLanguages[segmentIndex]"
-                    type="text"
-                    placeholder="语言代码"
-                    class="input input-bordered input-sm w-20"
-                    :disabled="retryingSegments[segmentIndex]"
-                  />
+          <!-- Segment Header (Sticky) -->
+          <div class="sticky top-0 z-20 bg-base-200/95 backdrop-blur px-6 py-4 flex flex-wrap items-center gap-4 border-b border-base-300 rounded-t-3xl">
+            <div class="flex items-center gap-3">
+              <span class="badge badge-primary font-bold px-4 py-3">片段 {{ segmentIndex + 1 }}</span>
+              <span class="badge badge-outline opacity-70">{{ audioSegment.detected_language || '未知' }}</span>
+            </div>
+            
+            <audio
+              :ref="el => audioPlayers[segmentIndex] = el"
+              :src="audioSegment.audioBlobUrl"
+              controls
+              class="h-10 flex-1 min-w-[200px]"
+            ></audio>
+
+            <div class="flex items-center gap-2 bg-base-100 p-1 rounded-xl border border-base-300">
+              <input
+                v-model="retryLanguages[segmentIndex]"
+                type="text"
+                placeholder="语言"
+                class="input input-ghost input-sm w-16 focus:bg-transparent"
+                :disabled="retryingSegments[segmentIndex]"
+              />
+              <button
+                @click="retrySegment(segmentIndex)"
+                class="btn btn-sm btn-neutral hover:btn-primary gap-2 shadow-sm border-none px-4"
+                :disabled="retryingSegments[segmentIndex]"
+              >
+                <span v-if="retryingSegments[segmentIndex]" class="loading loading-spinner loading-xs"></span>
+                <span v-else>重试</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Subtitle Items -->
+          <div class="p-6 space-y-4">
+            <div
+              v-for="(subtitle, subIndex) in audioSegment.segments"
+              :key="subIndex"
+              class="card bg-base-100 shadow-sm border border-base-200/50 hover:shadow-md hover:border-primary/20 transition-all group/item"
+            >
+              <div class="card-body p-4 md:p-5">
+                <!-- Subtitle Meta -->
+                <div class="flex items-center justify-between mb-3 text-xs font-mono">
+                  <div class="badge badge-ghost badge-sm font-bold tracking-tighter bg-base-200 border-none px-3">
+                    {{ formatAbsoluteTime(audioSegment, subtitle.start) }} ➜ {{ formatAbsoluteTime(audioSegment, subtitle.end) }}
+                  </div>
                   <button
-                    @click="retrySegment(segmentIndex)"
-                    class="btn btn-sm btn-primary"
-                    :disabled="retryingSegments[segmentIndex]"
+                    @click="deleteSubtitle(segmentIndex, subIndex)"
+                    class="btn btn-circle btn-xs btn-ghost text-error opacity-0 group-hover/item:opacity-100 transition-opacity"
+                    title="删除此条"
                   >
-                    <span v-if="retryingSegments[segmentIndex]" class="loading loading-spinner loading-xs"></span>
-                    <span v-else>🔄 重试</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
                   </button>
                 </div>
-              </div>
-            </div>
 
-            <!-- 该片段的字幕列表 -->
-            <div class="space-y-3 ml-4 p-4 pt-2">
-              <div
-                v-for="(subtitle, subIndex) in audioSegment.segments"
-                :key="subIndex"
-                class="card bg-base-300 hover:bg-base-100 transition-all"
-              >
-                <div class="card-body p-3">
-                  <!-- 时间轴 -->
-                  <div class="flex items-center gap-3 mb-2">
-                    <div class="text-xs font-mono text-base-content/70">
-                      {{ formatAbsoluteTime(audioSegment, subtitle.start) }} → {{ formatAbsoluteTime(audioSegment, subtitle.end) }}
-                    </div>
-                    <button
-                      @click="deleteSubtitle(segmentIndex, subIndex)"
-                      class="btn btn-circle btn-xs btn-error ml-auto"
-                    >
-                      🗑️
-                    </button>
+                <!-- Subtitle Text / Editor -->
+                <div v-if="!isEditing(segmentIndex, subIndex)" @click="startEdit(segmentIndex, subIndex)" class="cursor-pointer group/text relative">
+                  <p class="text-base leading-relaxed break-words">{{ subtitle.text }}</p>
+                  <p v-if="subtitle.transliterated" 
+                     class="text-sm text-base-content/40 italic mt-2 pl-4 border-l-2 border-base-200">
+                    {{ subtitle.transliterated }}
+                  </p>
+                  <div class="absolute -right-2 -top-2 opacity-0 group-hover/text:opacity-100 transition-opacity">
+                    <span class="badge badge-accent badge-xs">点击编辑</span>
                   </div>
+                </div>
 
-                  <!-- 字幕文本 -->
-                  <div v-if="!isEditing(segmentIndex, subIndex)" @click="startEdit(segmentIndex, subIndex)" class="cursor-pointer">
-                    <p class="text-sm leading-relaxed">{{ subtitle.text }}</p>
-                    <!-- 音译文本显示（后端生成） -->
-                    <p v-if="subtitle.transliterated" 
-                       class="text-xs leading-relaxed text-base-content/50 italic mt-1 pl-2 border-l-2 border-base-content/20">
-                      {{ subtitle.transliterated }}
-                    </p>
-                  </div>
-                  <div v-else class="space-y-2">
-                    <textarea
-                      v-model="editingText"
-                      class="textarea textarea-bordered textarea-accent w-full h-20 text-sm px-3"
-                      @keydown.esc="cancelEdit"
-                    ></textarea>
-                    <div class="flex gap-2">
-                      <button @click="saveEdit(segmentIndex, subIndex)" class="btn btn-xs btn-accent">
-                        💾 保存
-                      </button>
-                      <button @click="cancelEdit" class="btn btn-xs btn-ghost">
-                        ❌ 取消
-                      </button>
-                    </div>
+                <div v-else class="space-y-3 animate-in fade-in zoom-in-95 duration-200">
+                  <textarea
+                    v-model="editingText"
+                    class="textarea textarea-bordered textarea-primary focus:textarea-primary w-full h-24 text-base leading-relaxed"
+                    @keydown.esc="cancelEdit"
+                    @keydown.meta.enter="saveEdit(segmentIndex, subIndex)"
+                    placeholder="编辑字幕内容..."
+                  ></textarea>
+                  <div class="flex justify-end gap-2">
+                    <button @click="cancelEdit" class="btn btn-sm btn-ghost">取消</button>
+                    <button @click="saveEdit(segmentIndex, subIndex)" class="btn btn-sm btn-primary px-6">保存修改</button>
                   </div>
                 </div>
               </div>
@@ -99,19 +108,22 @@
         </div>
       </div>
 
-      <!-- 下载按钮 -->
-      <div class="card-actions justify-end mt-6">
+      <!-- Footer Actions -->
+      <div class="p-8 bg-base-200 border-t border-base-300 flex justify-end">
         <button
           @click="downloadSubtitle"
-          class="btn btn-accent btn-lg"
+          class="btn btn-accent btn-lg px-10 gap-2 shadow-xl shadow-accent/20"
         >
-          <span class="text-xl">💾</span>
-          下载字幕
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          导出为 SRT 字幕
         </button>
       </div>
     </div>
   </div>
 </template>
+
 
 <script setup>
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
