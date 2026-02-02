@@ -201,18 +201,33 @@ def run_transcription(task_id, file_path, config):
                             audio_base64 = base64.b64encode(f.read()).decode('utf-8')
 
                         # 从 all_segments.json 中读取片段的起始时间
-                        all_segments_file = os.path.join(task_temp_dir, 'all_segments.json')
                         segment_start_ms = 0
                         segment_end_ms = 0
-                        if os.path.exists(all_segments_file):
-                            with open(all_segments_file, 'r', encoding='utf-8') as f:
-                                all_segments_data = json.load(f)
-                                # 查找对应的片段信息
-                                for seg in all_segments_data:
-                                    if seg.get('segment_index') == int(segment_num):
-                                        segment_start_ms = seg.get('segment_start_ms', 0)
-                                        segment_end_ms = seg.get('segment_end_ms', 0)
-                                        break
+                        
+                        # 判断是否是手动添加的片段
+                        is_manual_segment = segment_num.startswith('manual_')
+                        
+                        if is_manual_segment:
+                            # 手动片段：从 segment_data 中读取时间信息
+                            segment_start_ms = segment_data.get('segment_start_ms', 0)
+                            segment_end_ms = segment_data.get('segment_end_ms', 0)
+                            print(f"📌 加载手动片段: {segment_num} ({segment_start_ms}ms - {segment_end_ms}ms)")
+                        else:
+                            # 普通片段：从 all_segments.json 中查找
+                            all_segments_file = os.path.join(task_temp_dir, 'all_segments.json')
+                            if os.path.exists(all_segments_file):
+                                with open(all_segments_file, 'r', encoding='utf-8') as f:
+                                    all_segments_data = json.load(f)
+                                    # 查找对应的片段信息
+                                    try:
+                                        segment_index = int(segment_num)
+                                        for seg in all_segments_data:
+                                            if seg.get('segment_index') == segment_index:
+                                                segment_start_ms = seg.get('segment_start_ms', 0)
+                                                segment_end_ms = seg.get('segment_end_ms', 0)
+                                                break
+                                    except ValueError:
+                                        print(f"⚠️  无法解析片段索引: {segment_num}")
 
                         audio_segments.append({
                             'audio_file': f"segment_{segment_num}.wav",
@@ -463,6 +478,137 @@ def retry_segment(task_id):
 
     except Exception as e:
         print(f"⚠️ 重试片段失败: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/manual-segment/<task_id>', methods=['POST'])
+def manual_segment(task_id):
+    """手动添加并识别新的片段"""
+    import time  # Fix: import time at the beginning to avoid UnboundLocalError
+    try:
+        data = request.json
+        start_time = data.get('start')  # 秒
+        end_time = data.get('end')      # 秒
+        language = data.get('language')
+        
+        if start_time is None or end_time is None:
+            return jsonify({'success': False, 'error': 'Missing start or end time'}), 400
+            
+        if float(start_time) >= float(end_time):
+             return jsonify({'success': False, 'error': 'Start time must be less than end time'}), 400
+
+        if task_id not in tasks:
+            return jsonify({'success': False, 'error': 'Task not found'}), 404
+            
+        task = tasks[task_id]
+        
+        # 确定原始文件路径
+        # 注意: 这里的 file_path 是上传时的临时文件路径。
+        # 如果任务还在运行中或刚结束，它应该还在。
+        # 如果被清理了，我们可能需要报错。
+        # 但是根据 cleanup_task_files，uploads 文件夹被清理了，
+        # 只有 temp 文件夹被保留。而 extracted_audio.wav 在 temp 文件夹中。
+        # 所以我们应该优先使用 temp 文件夹中的 extracted_audio.wav
+        
+        task_temp_dir = task.get('temp_dir', TEMP_FOLDER)
+        source_audio = os.path.join(task_temp_dir, 'extracted_audio.wav')
+        
+        if not os.path.exists(source_audio):
+             # 尝试使用原始上传文件（如果还存在）
+             source_audio = task.get('file_path')
+             if not source_audio or not os.path.exists(source_audio):
+                 return jsonify({'success': False, 'error': 'Source audio file not found'}), 404
+
+        # 生成唯一的片段文件名
+        segment_id = f"manual_{int(time.time()*1000)}"
+        segment_filename = f"segment_{segment_id}.wav"
+        segment_path = os.path.join(task_temp_dir, segment_filename)
+        
+        # 构建命令行参数
+        cmd = [
+            './venv/bin/python', 'retry_segment.py',
+            source_audio,
+            '--model', DEFAULT_CONFIG['model'],
+            '--start', str(start_time),
+            '--end', str(end_time),
+            '--save-audio', segment_path
+        ]
+
+        if language:
+            cmd.extend(['--language', language])
+            
+        # 输出 JSON 文件路径
+        json_filename = f"segment_{segment_id}.json"
+        json_file = os.path.join(task_temp_dir, json_filename)
+        cmd.extend(['--output', json_file])
+        
+        print(f"✂️ 手动切片识别: {start_time}s - {end_time}s")
+        print(f"   命令: {' '.join(cmd)}")
+        
+        # 执行命令
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True
+        )
+        
+        stdout, _ = process.communicate()
+        print(stdout)
+        
+        if process.returncode == 0:
+             # 读取结果
+             if os.path.exists(json_file):
+                 with open(json_file, 'r', encoding='utf-8') as f:
+                     segment_data = json.load(f)
+                 
+                 # 将时间信息添加到 segment_data 中，以便断点续传时使用
+                 segment_data['segment_start_ms'] = float(start_time) * 1000
+                 segment_data['segment_end_ms'] = float(end_time) * 1000
+                 segment_data['is_manual'] = True
+                 
+                 # 重新保存 JSON 文件（包含时间信息）
+                 with open(json_file, 'w', encoding='utf-8') as f:
+                     json.dump(segment_data, f, ensure_ascii=False, indent=2)
+                 
+                 # 读取切片后的音频并转为 base64
+                 import base64
+                 if os.path.exists(segment_path):
+                     with open(segment_path, 'rb') as f:
+                         audio_base64 = base64.b64encode(f.read()).decode('utf-8')
+                 else:
+                     audio_base64 = ""
+                 
+                 # 构造返回给前端的 segment 对象
+                 new_segment = {
+                    'audio_file': segment_filename,
+                    'audio_data': audio_base64,
+                    'segment_start_ms': segment_data['segment_start_ms'],
+                    'segment_end_ms': segment_data['segment_end_ms'],
+                    'detected_language': segment_data.get('language', 'unknown'),
+                    'segments': segment_data.get('segments', []),
+                    'is_manual': True
+                 }
+                 
+                 # 更新任务状态中的 audio_segments (可选，如果想持久化)
+                 if 'audio_segments' in tasks[task_id]:
+                      tasks[task_id]['audio_segments'].append(new_segment)
+                      # 重新排序
+                      tasks[task_id]['audio_segments'].sort(key=lambda x: x['segment_start_ms'])
+                 
+                 return jsonify({
+                     'success': True,
+                     'segment': new_segment
+                 })
+             else:
+                 return jsonify({'success': False, 'error': 'Result file not found'}), 500
+        else:
+             return jsonify({'success': False, 'error': f'Process failed with code {process.returncode}'}), 500
+             
+    except Exception as e:
+        print(f"⚠️ 手动切片失败: {e}")
         import traceback
         traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500

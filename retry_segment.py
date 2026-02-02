@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import sys
+import shutil
 import torch
 from faster_whisper import WhisperModel
 
@@ -121,6 +122,9 @@ def main():
     parser.add_argument('--language', '-l', help='语言代码（如：en, zh, ja）')
     parser.add_argument('--model', '-m', default='./models/turbo', help='Whisper 模型（默认：./models/turbo）')
     parser.add_argument('--output', '-o', help='输出 JSON 文件路径（默认：覆盖原文件）')
+    parser.add_argument('--start', type=float, help='切割开始时间（秒）')
+    parser.add_argument('--end', type=float, help='切割结束时间（秒）')
+    parser.add_argument('--save-audio', help='保存切割后的音频到指定路径')
     
     args = parser.parse_args()
     
@@ -128,21 +132,89 @@ def main():
         print(f"❌ 文件不存在: {args.audio_file}")
         sys.exit(1)
     
+    # 根据 start/end 是否存在，决定是否先切割音频
+    target_audio = args.audio_file
+    temp_segment_file = None
+    
+    if args.start is not None and args.end is not None:
+        try:
+            import subprocess
+            import uuid
+            
+            # 创建临时文件
+            temp_dir = os.path.dirname(args.output) if args.output else os.path.dirname(args.audio_file)
+            temp_segment_file = os.path.join(temp_dir, f"temp_slice_{uuid.uuid4()}.wav")
+            
+            print(f"✂️  正在切割音频: {args.start}s - {args.end}s")
+            
+            # 使用 ffmpeg 切割
+            # -ss position (seek to position) -t duration (duration of the clip) or -to position (end position)
+            # 注意：放在 -i 之前会更快，但是可能不精确。放在 -i 之后更精确。这里我们需要精确。
+            cmd = [
+                'ffmpeg', '-y',
+                '-i', args.audio_file,
+                '-ss', str(args.start),
+                '-to', str(args.end),
+                '-c:a', 'pcm_s16le', '-ar', '16000', '-ac', '1',  # 转换为标准格式
+                temp_segment_file
+            ]
+            
+            subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            target_audio = temp_segment_file
+            print(f"✅ 音频切割完成: {temp_segment_file}")
+            
+        except Exception as e:
+            print(f"❌ 音频切割失败: {e}")
+            sys.exit(1)
+
     # 如果没有指定输出文件，使用默认路径
     if not args.output:
         # 替换 .wav 为 .json
-        args.output = args.audio_file.replace('.wav', '.json')
+        if args.start is not None:
+            # 如果是切割模式，生成一个新的名字
+            base = os.path.splitext(args.audio_file)[0]
+            args.output = f"{base}_{args.start}_{args.end}.json"
+        else:
+            args.output = args.audio_file.replace('.wav', '.json')
     
-    result = transcribe_segment(
-        audio_file=args.audio_file,
-        language=args.language,
-        model=args.model,
-        output_file=args.output
-    )
-    
-    if result:
-        sys.exit(0)
-    else:
+    try:
+        result = transcribe_segment(
+            audio_file=target_audio,
+            language=args.language,
+            model=args.model,
+            output_file=args.output
+        )
+        
+        # 清理临时切片文件
+        if temp_segment_file and os.path.exists(temp_segment_file):
+            # 注意：在这个场景下，或许我们希望保留这个WAV文件？
+            # 这里的逻辑是：如果用户通过API调用，可能会希望保留这个切片WAV作为新的资源。
+            # 但 retry_segment.py 作为一个工具脚本，它的主要职责是“识别”。
+            # 前端/API层应该负责资源管理。
+            # 为了简单起见，如果是在API中调用，我们会传入一个特定的 output 路径，
+            # 我们可以约定：如果命令行参数指定了 keep-audio，就不删除。
+            # 或者，简单点，我们在 API 层处理切割，这里只负责单纯的识别？
+            # 不，根据 plan，是在这里处理切割。
+            
+            # 修改策略：不删除 target_audio，如果它是临时生成的，打印出来路径供调用者使用？
+            # 或者，调用者应该知道生成的路径？
+            # 让我们简单点：如果 args.sliced_audio_output 指定了路径，我们就把切好的文件移动过去，否则删除。
+             if args.save_audio:
+                 shutil.move(temp_segment_file, args.save_audio)
+                 print(f"💾 切片音频已保存: {args.save_audio}")
+             else:
+                 os.remove(temp_segment_file)
+                 pass
+
+        if result:
+            sys.exit(0)
+        else:
+            sys.exit(1)
+            
+    except Exception as e:
+        print(f"❌ 处理失败: {e}")
+        if temp_segment_file and os.path.exists(temp_segment_file):
+            os.remove(temp_segment_file)
         sys.exit(1)
 
 

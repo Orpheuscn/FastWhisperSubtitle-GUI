@@ -114,7 +114,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 
 const props = defineProps({
   taskId: String,
@@ -143,7 +143,34 @@ const convertAudioSegments = () => {
   let subtitlesWithTransliteration = 0
 
   segments.value = props.audioSegments.map((segment, index) => {
-    // 将 base64 转换为 Blob
+    const detectedLang = segment.detected_language || 'unknown'
+    
+    // 统计音译数据
+    if (segment.segments) {
+      segment.segments.forEach(sub => {
+        totalSubtitles++
+        if (sub.transliterated) {
+          subtitlesWithTransliteration++
+        }
+      })
+    }
+    
+    // 如果已经有 audioBlobUrl，直接使用（手动添加的片段）
+    if (segment.audioBlobUrl) {
+      console.log(`[片段 ${index + 1}] 使用已转换的 Blob URL`)
+      console.log(`  语言: ${detectedLang}, 字幕数: ${segment.segments?.length || 0}`)
+      
+      return {
+        audio_file: segment.audio_file,
+        audioBlobUrl: segment.audioBlobUrl,
+        segment_start_ms: segment.segment_start_ms || 0,
+        segment_end_ms: segment.segment_end_ms || 0,
+        detected_language: detectedLang,
+        segments: segment.segments || []
+      }
+    }
+    
+    // 将 base64 转换为 Blob（首次加载的片段）
     const audioData = segment.audio_data
     if (audioData) {
       const byteCharacters = atob(audioData)
@@ -155,16 +182,6 @@ const convertAudioSegments = () => {
       const blob = new Blob([byteArray], { type: 'audio/wav' })
       const blobUrl = URL.createObjectURL(blob)
       audioBlobUrls.value.push(blobUrl)
-
-      const detectedLang = segment.detected_language || 'unknown'
-      
-      // 统计音译数据
-      segment.segments.forEach(sub => {
-        totalSubtitles++
-        if (sub.transliterated) {
-          subtitlesWithTransliteration++
-        }
-      })
       
       // 调试信息
       console.log(`[片段 ${index + 1}] 语言: ${detectedLang}, 字幕数: ${segment.segments.length}`)
@@ -206,6 +223,77 @@ const convertAudioSegments = () => {
 // 组件挂载时转换音频数据
 onMounted(() => {
   convertAudioSegments()
+})
+
+// 监听 audioSegments 变化，只转换新增的片段
+watch(() => props.audioSegments, (newSegments, oldSegments) => {
+  console.log('🔄 audioSegments 变化检测:')
+  console.log('   新片段数:', newSegments?.length || 0)
+  console.log('   旧片段数:', oldSegments?.length || 0)
+  
+  // 只有当片段数量增加时才处理新片段
+  if (newSegments && oldSegments && newSegments.length > oldSegments.length) {
+    console.log('   ✅ 检测到新片段，只转换新增的片段')
+    
+    // 找出新增的片段（在 newSegments 中但不在 segments.value 中的）
+    const existingFiles = new Set(segments.value.map(s => s.audio_file))
+    const newItems = newSegments.filter(seg => !existingFiles.has(seg.audio_file))
+    
+    console.log('   新增片段数:', newItems.length)
+    
+    // 转换新片段并添加到 segments
+    newItems.forEach((segment, index) => {
+      const detectedLang = segment.detected_language || 'unknown'
+      
+      // 如果已经有 audioBlobUrl，直接使用
+      if (segment.audioBlobUrl) {
+        console.log(`   [新片段] 使用已转换的 Blob URL`)
+        segments.value.push({
+          audio_file: segment.audio_file,
+          audioBlobUrl: segment.audioBlobUrl,
+          segment_start_ms: segment.segment_start_ms || 0,
+          segment_end_ms: segment.segment_end_ms || 0,
+          detected_language: detectedLang,
+          segments: segment.segments || []
+        })
+        return
+      }
+      
+      // 将 base64 转换为 Blob
+      const audioData = segment.audio_data
+      if (audioData) {
+        const byteCharacters = atob(audioData)
+        const byteNumbers = new Array(byteCharacters.length)
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i)
+        }
+        const byteArray = new Uint8Array(byteNumbers)
+        const blob = new Blob([byteArray], { type: 'audio/wav' })
+        const blobUrl = URL.createObjectURL(blob)
+        audioBlobUrls.value.push(blobUrl)
+        
+        segments.value.push({
+          audio_file: segment.audio_file,
+          audioBlobUrl: blobUrl,
+          segment_start_ms: segment.segment_start_ms || 0,
+          segment_end_ms: segment.segment_end_ms || 0,
+          detected_language: detectedLang,
+          segments: segment.segments || []
+        })
+        
+        console.log(`   [新片段] 转换完成: ${segment.audio_file}`)
+      }
+    })
+    
+    // 按时间排序
+    segments.value.sort((a, b) => a.segment_start_ms - b.segment_start_ms)
+  } else if (newSegments && (!oldSegments || oldSegments.length === 0)) {
+    // 首次加载，调用完整转换
+    console.log('   ⏭️ 首次加载，使用完整转换')
+    convertAudioSegments()
+  } else {
+    console.log('   ⏭️ 片段数量未增加，跳过转换')
+  }
 })
 
 // 组件卸载时释放 Blob URL
@@ -336,8 +424,8 @@ const downloadSubtitle = () => {
 
 // 音频片段转 SRT 格式
 const segmentsToSRT = (audioSegments) => {
-  let srtIndex = 1
-  const srtBlocks = []
+  // 收集所有字幕，计算绝对时间
+  const allSubtitles = []
 
   for (const audioSegment of audioSegments) {
     // 获取片段在原始音频中的起始时间（毫秒）
@@ -349,12 +437,23 @@ const segmentsToSRT = (audioSegments) => {
       const absoluteStartSeconds = segmentStartMs / 1000 + segment.start
       const absoluteEndSeconds = segmentStartMs / 1000 + segment.end
 
-      const start = formatTime(absoluteStartSeconds)
-      const end = formatTime(absoluteEndSeconds)
-      srtBlocks.push(`${srtIndex}\n${start} --> ${end}\n${segment.text}`)
-      srtIndex++
+      allSubtitles.push({
+        start: absoluteStartSeconds,
+        end: absoluteEndSeconds,
+        text: segment.text
+      })
     }
   }
+
+  // 按照开始时间排序所有字幕
+  allSubtitles.sort((a, b) => a.start - b.start)
+
+  // 生成 SRT 格式
+  const srtBlocks = allSubtitles.map((subtitle, index) => {
+    const start = formatTime(subtitle.start)
+    const end = formatTime(subtitle.end)
+    return `${index + 1}\n${start} --> ${end}\n${subtitle.text}`
+  })
 
   return srtBlocks.join('\n\n')
 }

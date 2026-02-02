@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import SubtitleEditor from './components/SubtitleEditor.vue'
+import ManualSegmentModal from './components/ManualSegmentModal.vue'
 
 const API_BASE = 'http://localhost:5002/api'
 
@@ -125,17 +126,36 @@ const handleSegmentsUpdate = async (updatedSegments) => {
 
 // 音频片段转 SRT 格式
 const segmentsToSRT = (audioSegments) => {
-  let srtIndex = 1
-  const srtBlocks = []
+  // 收集所有字幕，计算绝对时间
+  const allSubtitles = []
 
   for (const audioSegment of audioSegments) {
+    // 获取片段在原始音频中的起始时间（毫秒）
+    const segmentStartMs = audioSegment.segment_start_ms || 0
+
     for (const segment of audioSegment.segments) {
-      const start = secondsToTime(segment.start)
-      const end = secondsToTime(segment.end)
-      srtBlocks.push(`${srtIndex}\n${start} --> ${end}\n${segment.text}`)
-      srtIndex++
+      // Whisper 的时间戳是相对于当前片段的秒数
+      // 需要加上当前片段在原始音频中的起始位置
+      const absoluteStartSeconds = segmentStartMs / 1000 + segment.start
+      const absoluteEndSeconds = segmentStartMs / 1000 + segment.end
+
+      allSubtitles.push({
+        start: absoluteStartSeconds,
+        end: absoluteEndSeconds,
+        text: segment.text
+      })
     }
   }
+
+  // 按照开始时间排序所有字幕
+  allSubtitles.sort((a, b) => a.start - b.start)
+
+  // 生成 SRT 格式
+  const srtBlocks = allSubtitles.map((subtitle, index) => {
+    const start = secondsToTime(subtitle.start)
+    const end = secondsToTime(subtitle.end)
+    return `${index + 1}\n${start} --> ${end}\n${subtitle.text}`
+  })
 
   return srtBlocks.join('\n\n')
 }
@@ -158,6 +178,100 @@ const statusBadge = computed(() => {
   }
   return badges[taskStatus.value] || { text: '', class: '' }
 })
+
+const showManualModal = ref(false)
+const manualSegmentStatus = ref('')  // 手动片段识别状态
+const isManualProcessing = ref(false)  // 是否正在处理手动片段
+
+const handleManualSegmentSubmit = async (data) => {
+  // 立即关闭浮窗并显示处理状态
+  showManualModal.value = false
+  isManualProcessing.value = true
+  manualSegmentStatus.value = '正在识别片段...'
+  
+  try {
+    const response = await fetch(`${API_BASE}/manual-segment/${taskId.value}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(data)
+    })
+    
+    const result = await response.json()
+    
+    if (result.success) {
+      console.log('✅ 手动片段识别成功:', result)
+      console.log('   新片段数据:', result.segment)
+      console.log('   - 语言:', result.segment.detected_language)
+      console.log('   - 字幕数:', result.segment.segments?.length || 0)
+      console.log('   - 有 audio_data:', !!result.segment.audio_data)
+      
+      // 手动转换新片段的 audio_data 为 Blob URL
+      const newSegment = result.segment
+      if (newSegment.audio_data) {
+        console.log('   🔄 转换音频数据为 Blob URL...')
+        try {
+          const byteCharacters = atob(newSegment.audio_data)
+          const byteNumbers = new Array(byteCharacters.length)
+          for (let i = 0; i < byteCharacters.length; i++) {
+            byteNumbers[i] = byteCharacters.charCodeAt(i)
+          }
+          const byteArray = new Uint8Array(byteNumbers)
+          const blob = new Blob([byteArray], { type: 'audio/wav' })
+          const blobUrl = URL.createObjectURL(blob)
+          
+          // 将转换后的 Blob URL 添加到 segment 对象
+          newSegment.audioBlobUrl = blobUrl
+          console.log('   ✅ 音频数据转换完成')
+        } catch (e) {
+          console.error('   ❌ 音频数据转换失败:', e)
+        }
+      }
+      
+      // 创建新数组（包含现有片段和新片段），然后排序
+      const newSegments = [...audioSegments.value, newSegment]
+      newSegments.sort((a, b) => a.segment_start_ms - b.segment_start_ms)
+      
+      // 找到新片段在排序后的位置（第几个）
+      const segmentIndex = newSegments.findIndex(seg => 
+        seg.segment_start_ms === newSegment.segment_start_ms && 
+        seg.audio_file === newSegment.audio_file
+      )
+      const segmentNumber = segmentIndex + 1
+      
+      // 用新数组替换旧数组，触发响应式更新
+      audioSegments.value = newSegments
+      
+      console.log('   更新后总片段数:', audioSegments.value.length)
+      console.log('   新片段位置:', segmentNumber)
+      
+      // 显示成功状态
+      manualSegmentStatus.value = `片段 ${segmentNumber} 识别完成！`
+      
+      // 3秒后清除状态
+      setTimeout(() => {
+        manualSegmentStatus.value = ''
+        isManualProcessing.value = false
+      }, 3000)
+    } else {
+      manualSegmentStatus.value = `识别失败: ${result.error}`
+      isManualProcessing.value = false
+      // 3秒后清除错误状态
+      setTimeout(() => {
+        manualSegmentStatus.value = ''
+      }, 3000)
+    }
+  } catch (error) {
+    console.error('手动添加片段失败:', error)
+    manualSegmentStatus.value = `请求失败: ${error.message}`
+    isManualProcessing.value = false
+    // 3秒后清除错误状态
+    setTimeout(() => {
+      manualSegmentStatus.value = ''
+    }, 3000)
+  }
+}
 </script>
 
 <template>
@@ -165,6 +279,20 @@ const statusBadge = computed(() => {
     <div class="max-w-5xl mx-auto space-y-6">
       <div class="text-center py-4">
         <h1 class="text-5xl font-bold">🎬 WhisperSubtitle</h1>
+      </div>
+
+      <!-- 手动片段识别状态提示 -->
+      <div v-if="manualSegmentStatus" class="alert shadow-lg" :class="{
+        'alert-info': isManualProcessing,
+        'alert-success': !isManualProcessing && manualSegmentStatus.includes('完成'),
+        'alert-error': manualSegmentStatus.includes('失败')
+      }">
+        <div class="flex items-center gap-3">
+          <span v-if="isManualProcessing" class="loading loading-spinner loading-md"></span>
+          <span v-else-if="manualSegmentStatus.includes('完成')" class="text-2xl">✅</span>
+          <span v-else class="text-2xl">❌</span>
+          <span class="text-lg font-semibold">{{ manualSegmentStatus }}</span>
+        </div>
       </div>
 
       <div class="card bg-base-100 shadow-xl">
@@ -288,5 +416,23 @@ const statusBadge = computed(() => {
         />
       </div>
     </div>
+
+    <!-- 悬浮按钮 -->
+    <div v-if="taskStatus === 'completed'" class="fixed bottom-8 right-8">
+      <button 
+        @click="showManualModal = true"
+        class="btn btn-circle btn-primary btn-lg shadow-xl hover:scale-110 transition-transform"
+        title="手动添加片段"
+      >
+        <span class="text-3xl">➕</span>
+      </button>
+    </div>
+
+    <!-- 手动添加片段模态框 -->
+    <ManualSegmentModal
+      :is-open="showManualModal"
+      @close="showManualModal = false"
+      @submit="handleManualSegmentSubmit"
+    />
   </div>
 </template>
